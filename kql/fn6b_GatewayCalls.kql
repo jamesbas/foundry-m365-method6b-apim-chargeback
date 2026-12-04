@@ -1,0 +1,4 @@
+// fn6b_GatewayCalls(start, end) (BUILD-SPEC 10)
+// Purpose:        One row per foundry-agent call from ApiManagementGatewayLogs: CorrelationId, TimeGenerated, UserOid and AgentName from TraceRecords, ResponseCode, CallerIpAddress, IsThrottled.
+// Capture points: C2
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

@@ -1,0 +1,49 @@
+// Parameters for infra/main.bicep (BUILD-SPEC section 6).
+// azd compiles this file with the azd environment values in the process environment, so every
+// value can be overridden per environment with `azd env set <NAME> <value>`; the second argument
+// of readEnvironmentVariable() is the spec default. scripts/01-discover.ps1 (M1) writes most of
+// these values. Never put a subscription ID, resource group name, tenant ID or a companion
+// resource name in this file.
+using './main.bicep'
+
+param environmentName = readEnvironmentVariable('AZURE_ENV_NAME')
+param location = readEnvironmentVariable('AZURE_LOCATION')
+param namePrefix = readEnvironmentVariable('NAME_PREFIX', 'fm6b')
+param companionResourceGroup = readEnvironmentVariable('COMPANION_RESOURCE_GROUP', '')
+
+// Reused Foundry estate, from discovery (BUILD-SPEC 4.2).
+param foundryAccountName = readEnvironmentVariable('FOUNDRY_ACCOUNT_NAME', '')
+param foundryProjectName = readEnvironmentVariable('FOUNDRY_PROJECT_NAME', '')
+// JSON array, written by discovery.
+param requiredModelDeployments = json(readEnvironmentVariable('REQUIRED_MODEL_DEPLOYMENTS', '[]'))
+param targetAgentName = readEnvironmentVariable('TARGET_AGENT_NAME', '')
+
+// APIM (BUILD-SPEC 7.4). APIM_PATH is written by discovery.
+param apimName = readEnvironmentVariable('APIM_NAME', '')
+param apimPath = readEnvironmentVariable('APIM_PATH', '')
+param apimSku = readEnvironmentVariable('APIM_SKU', 'StandardV2')
+param apimPublisherEmail = readEnvironmentVariable('APIM_PUBLISHER_EMAIL', '')
+param apimOutboundSubnetPrefix = readEnvironmentVariable('APIM_OUTBOUND_SUBNET_PREFIX', '')
+
+// Power Platform network (BUILD-SPEC 7.2).
+param powerPlatformGeo = readEnvironmentVariable('POWER_PLATFORM_GEO', 'unitedstates')
+param ppRegion1 = readEnvironmentVariable('PP_REGION1', 'eastus')
+param ppRegion2 = readEnvironmentVariable('PP_REGION2', 'westus')
+param ppVnet1Prefix = readEnvironmentVariable('PP_VNET1_PREFIX', '10.251.0.0/24')
+param ppVnet2Prefix = readEnvironmentVariable('PP_VNET2_PREFIX', '10.252.0.0/24')
+param ppSubnetPrefixLength = int(readEnvironmentVariable('PP_SUBNET_PREFIX_LENGTH', '27'))
+
+// Identity and per-user enforcement (BUILD-SPEC 7.5, 7.7).
+param gatewayAuthMode = readEnvironmentVariable('GATEWAY_AUTH_MODE', 'gatewayAudience')
+param tokensPerMinutePerUser = int(readEnvironmentVariable('TOKENS_PER_MINUTE_PER_USER', '2000'))
+param tokenQuotaPerUser = int(readEnvironmentVariable('TOKEN_QUOTA_PER_USER', '0'))
+param tokenQuotaPeriod = readEnvironmentVariable('TOKEN_QUOTA_PERIOD', 'Daily')
+
+param testUserGroupId = readEnvironmentVariable('TEST_USER_GROUP_ID', '')
+// JSON array of Entra object IDs, for example: azd env set OPERATOR_PRINCIPAL_IDS '["<object ID>"]'
+param operatorPrincipalIds = json(readEnvironmentVariable('OPERATOR_PRINCIPAL_IDS', '[]'))
+
+param deployJumpbox = bool(readEnvironmentVariable('DEPLOY_JUMPBOX', 'false'))
+param enableModelGateway = bool(readEnvironmentVariable('ENABLE_MODEL_GATEWAY', 'false'))
+// Only used if the workspace is created here (BUILD-SPEC 6: "inherited").
+param logRetentionDays = int(readEnvironmentVariable('LOG_RETENTION_DAYS', '30'))

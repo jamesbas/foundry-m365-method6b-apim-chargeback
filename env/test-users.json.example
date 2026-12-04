@@ -1,0 +1,4 @@
+[
+  { "tester": "tester1", "upn": "<UPN of test user A>", "objectId": "<Entra object ID of test user A>" },
+  { "tester": "tester2", "upn": "<UPN of test user B>", "objectId": "<Entra object ID of test user B>" }
+]

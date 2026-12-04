@@ -1,0 +1,4 @@
+// fn6b_Usage(start, end) (BUILD-SPEC 10)
+// Purpose:        fn6b_GatewayCalls joined to fn6b_GatewayTokens on CorrelationId, plus the response ID where available.
+// Capture points: C2, C3
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

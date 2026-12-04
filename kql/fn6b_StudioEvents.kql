@@ -1,0 +1,4 @@
+// fn6b_StudioEvents(start, end) (BUILD-SPEC 10)
+// Purpose:        AppEvents for foundry.call.*, excluding design mode.
+// Capture points: C1
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

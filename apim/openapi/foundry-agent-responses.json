@@ -1,0 +1,9 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Foundry agent Responses (Method 6B)",
+    "description": "Placeholder. Milestone M5 adds the createResponse operation, POST /agents/{agentName}/responses (BUILD-SPEC 7.5).",
+    "version": "0.0.0"
+  },
+  "paths": {}
+}

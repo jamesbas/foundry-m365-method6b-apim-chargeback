@@ -1,0 +1,116 @@
+// Composition root for the Method 6B demo (BUILD-SPEC sections 6 and 7.1).
+// Resource-group scoped: deploys into the existing resource group in AZURE_RESOURCE_GROUP
+// (BUILD-SPEC 6.1). Never declare or create a resource group here.
+// Reused resources are referenced with `existing` (modules/existing-refs.bicep, M1); created ones
+// are modules behind a condition from discovery. Every Section 6 parameter is declared now so
+// main.bicepparam compiles; the linter reports them as unused until each milestone wires them up.
+targetScope = 'resourceGroup'
+
+@minLength(1)
+@description('azd environment name. Used in the azd-env-name tag and resourceToken. Must differ from the companion repo\'s environment name (scripts/00-check-prereqs.ps1 checks it).')
+param environmentName string
+
+@minLength(1)
+@description('Region for resources created here that aren\'t region-pinned. Default: the Foundry account\'s region.')
+param location string
+
+@minLength(2)
+@maxLength(12)
+@description('Short prefix for resources created here, for example <namePrefix>-6b-gateway.')
+param namePrefix string = 'fm6b'
+
+@description('Resource group of the companion\'s resources when it differs from AZURE_RESOURCE_GROUP (same subscription). Empty means the same resource group.')
+param companionResourceGroup string = ''
+
+@description('Reused Foundry account name, from discovery. Empty means create (vendored template 19).')
+param foundryAccountName string = ''
+
+@description('Reused Foundry project name, from discovery.')
+param foundryProjectName string = ''
+
+@description('Model deployments the target agent needs, from discovery. Missing ones are created with the companion\'s model parameters.')
+param requiredModelDeployments array = []
+
+@description('The Foundry agent the gateway fronts, from discovery.')
+param targetAgentName string = ''
+
+@description('Reused APIM name, from discovery. Empty means path C (create).')
+param apimName string = ''
+
+@allowed([
+  ''
+  'A'
+  'B'
+  'C'
+])
+@description('APIM path from discovery (BUILD-SPEC 7.4). Never set by hand unless discovery is wrong. Empty until scripts/01-discover.ps1 runs.')
+param apimPath string = ''
+
+// VERIFY: SKU names (StandardV2, PremiumV2) in the Microsoft.ApiManagement/service API version used in M3.
+@description('Path C only: SKU of the APIM created here.')
+param apimSku string = 'StandardV2'
+
+@description('Path C only: APIM publisher email. Set it in the azd environment, never in the repo.')
+param apimPublisherEmail string = ''
+
+// VERIFY: delegation (Microsoft.Web/serverFarms) and minimum size for Standard v2 outbound VNet integration (M3).
+@description('Path C only: subnet prefix for Standard v2 outbound VNet integration, in a VNet that can reach the Foundry private endpoint. Empty means auto.')
+param apimOutboundSubnetPrefix string = ''
+
+@description('Power Platform region of the environment. Drives the Azure region pair.')
+param powerPlatformGeo string = 'unitedstates'
+
+@description('First Azure region of the Power Platform region (BUILD-SPEC 3).')
+param ppRegion1 string = 'eastus'
+
+@description('Second Azure region of the Power Platform region (BUILD-SPEC 3).')
+param ppRegion2 string = 'westus'
+
+@description('Address space of the delegated VNet in ppRegion1. Must not overlap the Foundry VNet, the jump box VNet or ppVnet2Prefix (discovery checks).')
+param ppVnet1Prefix string = '10.251.0.0/24'
+
+@description('Address space of the delegated VNet in ppRegion2.')
+param ppVnet2Prefix string = '10.252.0.0/24'
+
+// VERIFY: current Power Platform delegated subnet sizing guidance on Learn (BUILD-SPEC 3) before M2.
+@description('Prefix length of each delegated subnet.')
+param ppSubnetPrefixLength int = 27
+
+@allowed([
+  'gatewayAudience'
+  'userPassthrough'
+])
+@description('gatewayAudience: APIM validates a token for the gateway app and calls Foundry as its managed identity. userPassthrough: APIM validates and forwards the user\'s https://ai.azure.com token (V6).')
+param gatewayAuthMode string = 'gatewayAudience'
+
+@minValue(1)
+@description('llm-token-limit tokens per minute per user oid. Low on purpose so test T3 can trip it.')
+param tokensPerMinutePerUser int = 2000
+
+@minValue(0)
+@description('llm-token-limit token quota per user oid. 0 disables the quota attributes.')
+param tokenQuotaPerUser int = 0
+
+// VERIFY: allowed token-quota-period values on the llm-token-limit Learn page (M5).
+@description('llm-token-limit token-quota-period. Used only when tokenQuotaPerUser > 0.')
+param tokenQuotaPeriod string = 'Daily'
+
+@description('Entra object ID of the test user group, from discovery or override.')
+param testUserGroupId string = ''
+
+@description('Entra object IDs of operators who read logs and run scripts.')
+param operatorPrincipalIds array = []
+
+@description('Deploy a jump box only when discovery finds none and there is no VPN or ExpressRoute.')
+param deployJumpbox bool = false
+
+@description('Phase 2 AI gateway stub on the agent\'s model calls (C5, BUILD-SPEC 7.10). Off by default.')
+param enableModelGateway bool = false
+
+@description('Log Analytics retention in days. Only used if the workspace is created here; a reused workspace keeps its own.')
+param logRetentionDays int = 30
+
+var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
+
+// Only on resources this repo creates; never on reused resources (BUILD-SPEC 4.3, 6.1).
+var tags = { 'azd-env-name': environmentName, demo: 'foundry-m365-method6b' }

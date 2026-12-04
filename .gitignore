@@ -1,0 +1,31 @@
+# Local overrides and personal data (BUILD-SPEC sections 6 and 9.3)
+env/demo.bicepparam
+env/test-users.json
+
+# azd environments: subscription, resource group and tenant values, and the reuse ledger
+# (.azure/<env>/reuse-ledger.json, BUILD-SPEC 4.3)
+.azure/
+
+# Script output, may contain user IDs (BUILD-SPEC section 14)
+out/
+
+# Secrets and connection strings
+.env
+*.env
+
+# Bicep build output
+infra/main.json
+infra/main.parameters.json
+infra/modules/*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editors and OS
+.vs/
+.DS_Store
+Thumbs.db

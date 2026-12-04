@@ -1,0 +1,9 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Foundry Agent via APIM (Method 6B)",
+    "description": "Placeholder. Milestone M6 generates this file from a template with the APIM gateway host and the InvokeAgent action (BUILD-SPEC 8.2).",
+    "version": "0.0.0"
+  },
+  "paths": {}
+}

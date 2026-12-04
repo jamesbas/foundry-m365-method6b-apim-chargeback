@@ -1,0 +1,4 @@
+// fn6b_GatewayTokens(start, end) (BUILD-SPEC 10)
+// Purpose:        ApiManagementGatewayLlmLog summarized per CorrelationId (PromptTokens, CompletionTokens, ModelName, DeploymentName), with the outbound trace fallback.
+// Capture points: C3 (C2 fallback)
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

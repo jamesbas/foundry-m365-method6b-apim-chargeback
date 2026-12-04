@@ -1,0 +1,4 @@
+// fn6b_Chargeback(start, end) (BUILD-SPEC 10)
+// Purpose:        fn6b_Usage priced with ModelPricing_CL and enriched with UserDirectory_CL; every row carries AttributionMethod and Confidence.
+// Capture points: C2, C3, C4
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

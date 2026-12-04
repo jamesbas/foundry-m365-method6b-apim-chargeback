@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+# azd project (BUILD-SPEC sections 5 and 6.1). Infrastructure only: no services.
+# infra/main.bicep is resource-group scoped and deploys into the existing resource group in
+# AZURE_RESOURCE_GROUP; it never creates one. Set AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP and
+# AZURE_LOCATION with `azd env set`, and run scripts/01-discover.ps1 before `azd provision`.
+name: foundry-m365-method6b
+
+infra:
+  provider: bicep
+  path: infra
+  module: main

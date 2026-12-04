@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- foundry-agent API policy (BUILD-SPEC 7.5). Placeholder: a pass-through policy until
+     milestone M5 adds validate-jwt, trace, llm-token-limit and the backend rewrite, each checked
+     against Microsoft Learn. -->
+<policies>
+  <inbound>
+    <base />
+  </inbound>
+  <backend>
+    <base />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

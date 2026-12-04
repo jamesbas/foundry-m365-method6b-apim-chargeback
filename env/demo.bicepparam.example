@@ -1,0 +1,43 @@
+// Standalone parameter file for deployments without azd:
+//   Copy-Item env/demo.bicepparam.example env/demo.bicepparam   (git-ignored)
+//   az deployment group create --resource-group <existing resource group> `
+//     --template-file infra/main.bicep --parameters env/demo.bicepparam
+// With azd, don't edit this file: override values with `azd env set` (see infra/main.bicepparam).
+// Run scripts/01-discover.ps1 first and copy its values here. Never put a subscription ID,
+// resource group name or tenant ID in this file.
+using '../infra/main.bicep'
+
+param environmentName = '<azd environment name, different from the companion\'s>'
+param location = '<Foundry account region>'
+param namePrefix = 'fm6b'
+param companionResourceGroup = ''
+
+param foundryAccountName = '<from discovery>'
+param foundryProjectName = '<from discovery>'
+param requiredModelDeployments = []
+param targetAgentName = '<from discovery>'
+
+param apimName = '<from discovery; empty means path C>'
+param apimPath = ''
+param apimSku = 'StandardV2'
+param apimPublisherEmail = ''
+param apimOutboundSubnetPrefix = ''
+
+param powerPlatformGeo = 'unitedstates'
+param ppRegion1 = 'eastus'
+param ppRegion2 = 'westus'
+param ppVnet1Prefix = '10.251.0.0/24'
+param ppVnet2Prefix = '10.252.0.0/24'
+param ppSubnetPrefixLength = 27
+
+param gatewayAuthMode = 'gatewayAudience'
+param tokensPerMinutePerUser = 2000
+param tokenQuotaPerUser = 0
+param tokenQuotaPeriod = 'Daily'
+
+param testUserGroupId = '<Entra object ID of the test user group>'
+param operatorPrincipalIds = []
+
+param deployJumpbox = false
+param enableModelGateway = false
+param logRetentionDays = 30

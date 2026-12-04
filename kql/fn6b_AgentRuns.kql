@@ -1,0 +1,4 @@
+// fn6b_AgentRuns(start, end) (BUILD-SPEC 10)
+// Purpose:        Foundry spans per response ID with per-model token totals, built on the companion's fn_FoundrySpans() when present.
+// Capture points: C4
+// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.

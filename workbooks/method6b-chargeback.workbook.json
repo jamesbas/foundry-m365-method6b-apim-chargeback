@@ -1,0 +1,13 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Method 6B chargeback\nPlaceholder. Milestone M9 builds this workbook (BUILD-SPEC section 11)."
+      },
+      "name": "placeholder"
+    }
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

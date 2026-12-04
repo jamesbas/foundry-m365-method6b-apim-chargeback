@@ -1,0 +1,124 @@
+# Pull request validation (BUILD-SPEC section 15). Never deploys and needs no Azure sign-in.
+# Data-plane and gateway steps need a self-hosted runner inside the VNet; they aren't run here.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bicep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Bicep
+        run: az bicep install
+
+      - name: Build infra/main.bicep
+        run: az bicep build --file infra/main.bicep --stdout > /dev/null
+
+      - name: Build infra/main.bicepparam (placeholder azd values)
+        env:
+          AZURE_ENV_NAME: ci
+          AZURE_LOCATION: eastus
+        run: az bicep build-params --file infra/main.bicepparam --stdout > /dev/null
+
+      - name: Lint infra/main.bicep
+        run: az bicep lint --file infra/main.bicep
+
+      - name: Build each module
+        run: |
+          shopt -s nullglob
+          for f in infra/modules/*.bicep; do
+            echo "Building $f"
+            az bicep build --file "$f" --stdout > /dev/null
+          done
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff==0.17.6 pytest==9.2.0 openapi-spec-validator==0.9.0
+
+      - name: ruff check
+        run: ruff check .
+
+      - name: ruff format --check
+        run: ruff format --check .
+
+      - name: pytest tests
+        run: |
+          set +e
+          pytest tests
+          code=$?
+          # Exit code 5 means no tests were collected. Treated as a pass until milestone M1 adds tests.
+          if [ "$code" -eq 5 ]; then
+            echo "::warning::pytest collected no tests (exit code 5); passing until tests exist."
+            exit 0
+          fi
+          exit $code
+
+  powershell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+          $results = @(Invoke-ScriptAnalyzer -Path scripts -Recurse -Severity ParseError, Error, Warning)
+          $results | Format-Table Severity, RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String -Width 200 | Write-Output
+          # Fail on errors only; warnings are reported.
+          $errors = @($results | Where-Object { $_.Severity -in 'ParseError', 'Error' })
+          if ($errors.Count -gt 0) { throw "PSScriptAnalyzer found $($errors.Count) error(s)." }
+
+  content:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install the API definition validator
+        run: pip install openapi-spec-validator==0.9.0
+
+      # Workbook JSON, policy XML, swagger/OpenAPI, KQL headers, TODO without VERIFY, and no
+      # subscription, tenant or resource group IDs or companion resource names. The names come
+      # from the CONTENT_DENYLIST repository secret (comma or newline separated), never from a file.
+      - name: Content checks
+        env:
+          CONTENT_DENYLIST: ${{ secrets.CONTENT_DENYLIST }}
+        run: python .github/scripts/check_content.py
+
+      - name: gitleaks secret scan
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "${base}/${archive}"
+          curl -sSfLO "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          sha256sum --check --ignore-missing "gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          tar -xzf "${archive}" gitleaks
+          ./gitleaks git --redact --verbose --exit-code 1 .

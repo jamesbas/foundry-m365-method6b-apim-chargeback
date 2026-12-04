@@ -1,0 +1,4 @@
+# ruff settings for scripts and tests (Python 3.11, BUILD-SPEC Appendix A).
+target-version = "py311"
+# Never let ruff rewrite the spec, which is the source of truth.
+extend-exclude = ["docs/BUILD-SPEC.md"]
