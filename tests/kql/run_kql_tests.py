@@ -13,8 +13,12 @@ fixtures, never real data. For each file the harness builds one query from:
 
 --smoke calls each deployed saved function over the last 7 days and reports errors.
 
+--workbook runs every query in workbooks/method6b-chargeback.workbook.json (tiles, charts, grids
+and parameter dropdowns) with default parameter values, against the deployed functions and real
+data. --skip-method2 leaves out the Method 2 tab (when the companion has no fn_Chargeback).
+
 Usage:
-    python tests/kql/run_kql_tests.py [--workspace-id <customer ID>] [--smoke] [--only <name>]
+    python tests/kql/run_kql_tests.py [--workspace-id <customer ID>] [--smoke | --workbook] [--only <name>]
 
 The workspace ID defaults to LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID from `azd env get-values`.
 Needs Log Analytics Reader on the workspace and the Azure CLI signed in. Runs anywhere the
@@ -26,15 +30,23 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.lib.law import run_query, workspace_from_azd
+
 KQL_DIR = REPO_ROOT / "kql"
 TEST_DIR = Path(__file__).resolve().parent
+WORKBOOK = REPO_ROOT / "workbooks" / "method6b-chargeback.workbook.json"
+WORKBOOK_DEFAULTS = {
+    "{TimeRange:start}": "ago(7d)",
+    "{TimeRange:end}": "now()",
+    "{Agent}": "'*'",
+}
 MARKER = "//#FUNCTIONS"
 # A let with the same name as a deployed saved function fails semantic analysis (SEM0001), so the
 # inlined copies are renamed and every call in the functions and assertions points at them.
@@ -123,59 +135,33 @@ def build_query(test_text: str, functions: list[dict[str, str]]) -> str:
     )
 
 
-def run_query(
-    workspace_id: str, query: str, timespan: str | None = None
-) -> list[dict[str, Any]]:
-    """POST to the Log Analytics query API through the Azure CLI's sign-in."""
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".json", delete=False, encoding="utf-8"
-    ) as f:
-        # No timespan by default: the query's own filters apply, and reference tables loaded
-        # long ago stay visible.
-        json.dump({"query": query} | ({"timespan": timespan} if timespan else {}), f)
-        body = f.name
-    try:
-        result = subprocess.run(
-            [
-                "az",
-                "rest",
-                "--method",
-                "post",
-                "--url",
-                f"https://api.loganalytics.io/v1/workspaces/{workspace_id}/query",
-                "--resource",
-                "https://api.loganalytics.io",
-                "--headers",
-                "Content-Type=application/json",
-                "--body",
-                f"@{body}",
-                "--output",
-                "json",
-                "--only-show-errors",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            shell=sys.platform == "win32",
-        )
-    finally:
-        Path(body).unlink(missing_ok=True)
-    if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip()[:2000])
-    table = json.loads(result.stdout)["tables"][0]
-    columns = [c["name"] for c in table["columns"]]
-    return [dict(zip(columns, row, strict=True)) for row in table["rows"]]
+def workbook_queries(skip_method2: bool = False) -> list[tuple[str, str]]:
+    """(name, query) for every query in the workbook, with default parameter values."""
+    found: list[tuple[str, str]] = []
 
+    def walk(items: list[dict[str, Any]], skip: bool) -> None:
+        for item in items:
+            content = item.get("content") or {}
+            in_method2 = skip or (skip_method2 and item.get("name") == "method2 tab")
+            if in_method2:
+                continue
+            if item.get("type") == 3:
+                found.append((item.get("name", "?"), content["query"]))
+            for p in content.get("parameters") or []:
+                if p.get("query"):
+                    found.append((f"parameter {p['name']}", p["query"]))
+            walk(content.get("items") or [], in_method2)
 
-def workspace_from_azd() -> str:
-    result = subprocess.run(
-        ["azd", "env", "get-value", "LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID"],
-        capture_output=True,
-        text=True,
-        check=False,
-        shell=sys.platform == "win32",
-    )
-    return result.stdout.strip() if result.returncode == 0 else ""
+    walk(json.loads(WORKBOOK.read_text(encoding="utf-8"))["items"], False)
+    result = []
+    for name, query in found:
+        for token, value in WORKBOOK_DEFAULTS.items():
+            query = query.replace(token, value)
+        leftover = re.findall(r"\{[A-Za-z]+(?::\w+)?\}", query)
+        if leftover:
+            raise ValueError(f"{name}: no default for {leftover}")
+        result.append((name, query))
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -183,6 +169,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workspace-id", help="Log Analytics workspace (customer) ID")
     parser.add_argument(
         "--smoke", action="store_true", help="call the deployed functions instead"
+    )
+    parser.add_argument(
+        "--workbook", action="store_true", help="run the workbook's queries"
+    )
+    parser.add_argument(
+        "--skip-method2",
+        action="store_true",
+        help="with --workbook: skip the Method 2 tab",
     )
     parser.add_argument(
         "--only", help="run one test file (name without .kql) or function"
@@ -196,6 +190,15 @@ def main(argv: list[str] | None = None) -> int:
 
     functions = load_functions()
     failures = 0
+    if args.workbook:
+        for name, query in workbook_queries(args.skip_method2):
+            try:
+                rows = run_query(workspace, query)
+                print(f"ok   {name}: {len(rows)} rows")
+            except RuntimeError as exc:
+                failures += 1
+                print(f"FAIL {name}: {exc}")
+        return 1 if failures else 0
     if args.smoke:
         for f in functions:
             if args.only and f["name"] != args.only:

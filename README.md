@@ -9,7 +9,7 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** M6 (Copilot Studio) is built but paused until a Power Platform environment exists in this subscription's tenant; M7's Foundry trace join (C4) is confirmed; M8's KQL functions price and attribute the gateway traffic. The full README follows
+> **Status:** M6 (Copilot Studio) is built but paused until a Power Platform environment exists in this subscription's tenant; M7's Foundry trace join (C4) is confirmed; M8's KQL functions price and attribute the gateway traffic; M9 adds the workbook, probes, findings report and cost-center export. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
@@ -35,6 +35,8 @@ Azure resources the companion created, reuses them, and creates only what's miss
    ([runbook section 5](docs/demo-runbook.md)).
 8. Copilot Studio: `scripts/30-build-connector.ps1 -Deploy`, build the agent once, then
    `scripts/35-import-solution.ps1 -Export` ([runbook section 6](docs/demo-runbook.md)).
+9. On the jump box: `scripts/60-probe.py`. Then anywhere: `scripts/70-findings.py --probe
+   out/probe-results.json` and `scripts/80-export-chargeback.py` ([runbook section 9](docs/demo-runbook.md)).
 
 ## What's automated vs manual (so far)
 
@@ -56,6 +58,10 @@ Azure resources the companion created, reuses them, and creates only what's miss
 | Custom connector | Yes (script 30: render, create or update in the solution) | Create the solution once; paste the connector secret; copy the redirect URL to azd | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
 | Copilot Studio agent and Ask Foundry topic | Yes after the first build (script 35 imports; `-Export` unpacks into the repo) | Build it once in Copilot Studio; publish to Teams and Microsoft 365 Copilot; share | [copilot-studio/README.md](copilot-studio/README.md) |
 | KQL functions (`fn6b_*`) | Yes (`azd provision`) | | Fixture tests: `python tests/kql/run_kql_tests.py` ([runbook section 8](docs/demo-runbook.md)) |
+| Chargeback workbook | Yes (`azd provision`) | | New workbook on the reused workspace; `--workbook` checks its queries ([runbook section 9](docs/demo-runbook.md)) |
+| Probes T3, T6, T8 | Yes (script 60) | Get a gateway token for each extra test user | Inside the VNet |
+| Findings report (T1-T8, V1-V10) | Yes (script 70) | Review `out/findings.md` | Anywhere, about 15 minutes after the probes |
+| Cost-center export | Yes (script 80) | | Anywhere. No user IDs in the CSV |
 
 ## License
 

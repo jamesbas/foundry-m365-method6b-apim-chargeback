@@ -85,3 +85,5 @@ param apimAppInsightsLoggerName = readEnvironmentVariable('APIM_APPINSIGHTS_LOGG
 param apimCreateAzureMonitorLogger = readEnvironmentVariable('APIM_CREATE_AZUREMONITOR_LOGGER', 'true') == 'true'
 param apimCreateAzureMonitorDiagnostic = readEnvironmentVariable('APIM_CREATE_AZUREMONITOR_DIAGNOSTIC', 'true') == 'true'
 param apimDiagnosticCategories = json(readEnvironmentVariable('APIM_DIAGNOSTIC_CATEGORIES', '["GatewayLogs","GatewayLlmLogs"]'))
+// Workbook (BUILD-SPEC 11): discovery writes COMPANION_FN_CHARGEBACK.
+param companionFnChargeback = readEnvironmentVariable('COMPANION_FN_CHARGEBACK', 'false') == 'true'

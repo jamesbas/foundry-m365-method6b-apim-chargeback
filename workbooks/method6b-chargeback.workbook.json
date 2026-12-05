@@ -4,10 +4,530 @@
     {
       "type": 1,
       "content": {
-        "json": "# Method 6B chargeback\nPlaceholder. Milestone M9 builds this workbook (BUILD-SPEC section 11)."
+        "json": "# Method 6B chargeback\nCalls from Microsoft 365 Copilot and Teams through the Copilot Studio agent and the private APIM gateway to the Foundry agent.\nEvery row is attributed from the user's validated token. Prices come only from `ModelPricing_CL`; reconcile monthly with\nCost Management actuals."
       },
-      "name": "placeholder"
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "parameters": [
+          {
+            "id": "e1f87380-123d-5888-8e7b-42c0ab941bc2",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "b483a533-a2df-5097-8a51-ed4adf09431a",
+            "version": "KqlParameterItem/1.0",
+            "name": "Agent",
+            "label": "Agent",
+            "type": 2,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "fn6b_GatewayCalls({TimeRange:start}, {TimeRange:end}) | distinct AgentName | where isnotempty(AgentName) | order by AgentName asc",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          },
+          {
+            "id": "360a45e7-7686-540c-9ba2-a331eb855cff",
+            "version": "KqlParameterItem/1.0",
+            "name": "Method2",
+            "type": 1,
+            "isHiddenWhenLocked": true,
+            "value": "__METHOD2__",
+            "description": "Set by modules/workbook.bicep: true when the companion's fn_Chargeback exists in the workspace."
+          }
+        ]
+      }
+    },
+    {
+      "type": 11,
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "cf21aae1-d270-53bf-b449-a29020c25fea",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Overview",
+            "subTarget": "overview",
+            "style": "link"
+          },
+          {
+            "id": "0949d107-44ac-51b5-8fe9-8aafc718f6e5",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Per-user chargeback",
+            "subTarget": "peruser",
+            "style": "link"
+          },
+          {
+            "id": "ecd0232d-bbc4-56b6-a545-a24154c80976",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Enforcement",
+            "subTarget": "enforcement",
+            "style": "link"
+          },
+          {
+            "id": "4d1e6b73-21cc-5e22-80e3-0120f6991e43",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Reconciliation",
+            "subTarget": "reconciliation",
+            "style": "link"
+          },
+          {
+            "id": "ff58d77d-2f39-5da0-b05d-66d2652dfae0",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Method 2 vs 6B",
+            "subTarget": "method2",
+            "style": "link"
+          },
+          {
+            "id": "a1d54a8a-e565-5a64-b1c8-9c7c81aa2eef",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Export",
+            "subTarget": "export",
+            "style": "link"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Method2",
+        "comparison": "isEqualTo",
+        "value": "true"
+      },
+      "name": "tabs with method 2"
+    },
+    {
+      "type": 11,
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "216f8add-cc34-579e-9c64-36f8fe339e40",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Overview",
+            "subTarget": "overview",
+            "style": "link"
+          },
+          {
+            "id": "4678d8d3-ab47-586d-93c2-2b8350306f0f",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Per-user chargeback",
+            "subTarget": "peruser",
+            "style": "link"
+          },
+          {
+            "id": "cd88d981-8e8a-525e-ba0f-d82561a58f3c",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Enforcement",
+            "subTarget": "enforcement",
+            "style": "link"
+          },
+          {
+            "id": "6a71d83e-62e9-5562-a20a-bda57c7e41cf",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Reconciliation",
+            "subTarget": "reconciliation",
+            "style": "link"
+          },
+          {
+            "id": "6a8eaca5-8946-5c86-a0c2-fd26d4bcab77",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Export",
+            "subTarget": "export",
+            "style": "link"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Method2",
+        "comparison": "isEqualTo",
+        "value": "false"
+      },
+      "name": "tabs"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let u = fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nlet cb = fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nunion\n    (print Order = 1, Metric = \"Calls\", Value = todouble(toscalar(u | count))),\n    (print Order = 2, Metric = \"Users\", Value = todouble(toscalar(u | where isnotempty(UserOid) | summarize dcount(UserOid)))),\n    (print Order = 3, Metric = \"Total tokens\", Value = todouble(toscalar(cb | summarize sum(TotalTokens)))),\n    (print Order = 4, Metric = \"Estimated cost\", Value = todouble(toscalar(cb | summarize sum(Cost)))),\n    (print Order = 5, Metric = \"Throttled calls (429)\", Value = todouble(toscalar(u | where IsThrottled | count)))\n| order by Order asc\n| project Metric, Value = coalesce(Value, 0.0)",
+              "size": 0,
+              "title": "Totals for the time range",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "tiles",
+              "tileSettings": {
+                "titleContent": {
+                  "columnMatch": "Metric",
+                  "formatter": 1
+                },
+                "leftContent": {
+                  "columnMatch": "Value",
+                  "formatter": 12,
+                  "formatOptions": {
+                    "palette": "auto"
+                  },
+                  "numberFormat": {
+                    "unit": 17,
+                    "options": {
+                      "style": "decimal",
+                      "maximumFractionDigits": 4
+                    }
+                  }
+                },
+                "showBorder": true
+              }
+            },
+            "name": "kpis"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Cost = sum(Cost), TotalTokens = sum(TotalTokens) by Day\n| order by Day asc",
+              "size": 0,
+              "title": "Estimated cost per day",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "Day",
+                "yAxis": [
+                  "Cost"
+                ]
+              }
+            },
+            "name": "cost by day"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Calls = count() by Day = startofday(TimeGenerated), Status = tostring(ResponseCode)\n| order by Day asc",
+              "size": 0,
+              "title": "Calls per day by status",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "Day",
+                "yAxis": [
+                  "Calls"
+                ],
+                "group": "Status",
+                "createOtherGroup": 0
+              }
+            },
+            "name": "calls by day"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where IsThrottled\n| summarize Throttled = count(), LastThrottled = max(TimeGenerated) by UserOid, AgentName\n| order by Throttled desc",
+              "size": 0,
+              "title": "Throttled calls (429) by user",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "throttled by user"
+          }
+        ]
+      },
+      "name": "overview tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Users are the Entra object IDs from the tokens APIM validated (AttributionMethod **GatewayJwt**, Confidence **Exact**).\nDepartment and cost center come from the companion's `UserDirectory_CL`; users not in it show `unassigned`.\nUser IDs are personal data: share the **Export** tab, not this one, with wide audiences."
+            },
+            "name": "per-user note"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Calls = sum(Calls), TotalTokens = sum(TotalTokens), Cost = sum(Cost) by UserOid, UserUpn, Department, CostCenter, AttributionMethod, Confidence, Currency\n| order by Cost desc",
+              "size": 0,
+              "title": "Cost per user",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "per-user summary"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| project Day, UserOid, UserUpn, Department, CostCenter, AgentName, Model, PricingBasis, Calls,\n    InputTokens, CachedInputTokens, OutputTokens, TotalTokens, Cost, Currency, AttributionMethod, Confidence, UnpricedLines\n| order by Day desc, Cost desc",
+              "size": 0,
+              "title": "Chargeback rows (day, user, agent, model)",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "per-user detail"
+          }
+        ]
+      },
+      "name": "peruser tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "peruser"
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "`llm-token-limit` allows each user a fixed number of tokens per minute (`TOKENS_PER_MINUTE_PER_USER`), counted from the\nResponses `usage` section. **Remaining tokens** is the allowance left when each call was admitted (the policy's\n`remaining-tokens-variable-name`, written to the usage trace); a user at or below zero gets 429 until the window resets."
+            },
+            "name": "enforcement note"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where isnotnull(RemainingTokens)\n| summarize RemainingTokens = min(RemainingTokens) by bin(TimeGenerated, 1m), UserOid\n| order by TimeGenerated asc",
+              "size": 0,
+              "title": "Remaining tokens per user when each call was admitted",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "timechart"
+            },
+            "name": "remaining tokens"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where IsThrottled\n| summarize Throttled = count() by bin(TimeGenerated, 5m), UserOid\n| order by TimeGenerated asc",
+              "size": 0,
+              "title": "429s per user",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "timechart"
+            },
+            "name": "throttled over time"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize TokensPerMinute = sum(TotalTokens) by bin(TimeGenerated, 1m), UserOid\n| order by TimeGenerated asc",
+              "size": 0,
+              "title": "Tokens per minute per user",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "timechart"
+            },
+            "name": "tokens per minute"
+          }
+        ]
+      },
+      "name": "enforcement tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "enforcement"
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Compares the gateway's token counts (C3, `ApiManagementGatewayLlmLog`) with Foundry's own spans (C4) for each\nresponse (validation item V2). **Differs** means more than 5 percent apart, for example an agent tool loop the gateway\ndidn't see; price from C4 for those agents."
+            },
+            "name": "reconciliation note"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Reconciliation({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Calls = count(), GatewayTokens = sum(GatewayPromptTokens + GatewayCompletionTokens),\n    FoundryTokens = sum(FoundryInputTokens + FoundryOutputTokens) by Status",
+              "size": 0,
+              "title": "Calls by reconciliation status",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "reconciliation status"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Reconciliation({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where Status != \"Match\"\n| order by TimeGenerated desc",
+              "size": 0,
+              "title": "Responses that don't match",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "reconciliation detail"
+          }
+        ]
+      },
+      "name": "reconciliation tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "reconciliation"
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "The same agent and period through both methods. **Method 2** (the companion repo) infers the user from audit and trace\ndata, with a confidence per row; **Method 6B** takes the user from the token the gateway validated."
+            },
+            "name": "method2 note"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let m2 = fn_Chargeback({TimeRange:start}, {TimeRange:end}, 120, 0)\n    | where ('*' in ({Agent}) or AgentName in ({Agent}))\n    | summarize TotalTokens = todouble(sum(TotalTokens)), Cost = todouble(sum(Cost)), Users = dcount(UserKey) by AttributionMethod, Confidence\n    | extend Method = \"Method 2 (companion)\";\nlet m6 = fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n    | summarize TotalTokens = todouble(sum(TotalTokens)), Cost = todouble(sum(Cost)), Users = dcount(UserOid) by AttributionMethod, Confidence\n    | extend Method = \"Method 6B (gateway)\";\nunion m2, m6\n| project Method, AttributionMethod, Confidence, Users, TotalTokens, Cost\n| order by Method asc, Cost desc",
+              "size": 0,
+              "title": "Method 2 vs Method 6B",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "method2 comparison"
+          }
+        ]
+      },
+      "name": "method2 tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "method2"
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Cost-center level, no user IDs: safe to share with FinOps. `scripts/80-export-chargeback.py` writes the same table to CSV."
+            },
+            "name": "export note"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize InputTokens = sum(InputTokens), CachedInputTokens = sum(CachedInputTokens), OutputTokens = sum(OutputTokens),\n    TotalTokens = sum(TotalTokens), Cost = sum(Cost) by Month = startofmonth(Day), CostCenter, Department, AgentName, Model, Currency, AttributionMethod, Confidence\n| order by Month desc, CostCenter asc, Cost desc",
+              "size": 0,
+              "title": "Chargeback by cost center",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "export"
+          }
+        ]
+      },
+      "name": "export tab",
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "export"
+      }
     }
+  ],
+  "fallbackResourceIds": [
+    "__WORKSPACE_ID__"
   ],
   "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
 }

@@ -19,6 +19,8 @@
        token is forwarded and Foundry authorizes the user (V6).
      - Outbound fallback for C3 (V1): reads id, model and usage from the JSON response and writes a
        second trace record. Never the output text. Bodies aren't logged (API diagnostics: 0 bytes).
+     - remainingTokens in the usage trace is llm-token-limit's remaining-tokens-variable-name: the
+       per-user allowance left when the call was admitted (the workbook's Enforcement tab).
      - On 200 the body returned to the caller is reduced to id, status, output_text and usage
        (BUILD-SPEC 8.2: the connector reads output_text, which the raw response doesn't have).
      - modules/apim-foundry-agent-api.bicep adds token-quota and token-quota-period to
@@ -69,7 +71,7 @@
       <metadata name="agentName" value="@((string)context.Variables[&quot;agentName&quot;])" />
       <metadata name="authMode" value="{{foundry-agent-auth-mode}}" />
     </trace>
-    <llm-token-limit counter-key="@((string)context.Variables[&quot;userOid&quot;])" tokens-per-minute="{{foundry-agent-tpm-per-user}}" estimate-prompt-tokens="false" remaining-tokens-header-name="x-ratelimit-remaining-tokens" tokens-consumed-header-name="x-ratelimit-consumed-tokens" />
+    <llm-token-limit counter-key="@((string)context.Variables[&quot;userOid&quot;])" tokens-per-minute="{{foundry-agent-tpm-per-user}}" estimate-prompt-tokens="false" remaining-tokens-header-name="x-ratelimit-remaining-tokens" remaining-tokens-variable-name="remainingTokens" tokens-consumed-header-name="x-ratelimit-consumed-tokens" />
     <choose>
       <when condition="@(&quot;{{foundry-agent-auth-mode}}&quot; == &quot;gatewayAudience&quot;)">
         <authentication-managed-identity resource="https://ai.azure.com" />
@@ -105,6 +107,7 @@
           <metadata name="model" value="@((string)context.Variables[&quot;responseModel&quot;])" />
           <metadata name="inputTokens" value="@((string)context.Variables[&quot;inputTokens&quot;])" />
           <metadata name="outputTokens" value="@((string)context.Variables[&quot;outputTokens&quot;])" />
+          <metadata name="remainingTokens" value="@(context.Variables.ContainsKey(&quot;remainingTokens&quot;) ? Convert.ToString(context.Variables[&quot;remainingTokens&quot;]) : &quot;unknown&quot;)" />
         </trace>
         <!-- Return only what callers need: id, status, output_text (the text parts of the message
              items in output) and usage. The raw response also echoes the agent's instructions and

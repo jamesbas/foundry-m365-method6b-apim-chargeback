@@ -183,6 +183,9 @@ param apimCreateAzureMonitorLogger bool = true
 @description('From discovery: create the service-level azuremonitor diagnostic (false when the APIM has it).')
 param apimCreateAzureMonitorDiagnostic bool = true
 
+@description('From discovery: the companion\'s fn_Chargeback exists, so the workbook shows the Method 2 vs 6B tab.')
+param companionFnChargeback bool = false
+
 @description('From discovery: diagnostic setting categories no existing setting already sends to the workspace.')
 param apimDiagnosticCategories array = [
   'GatewayLogs'
@@ -381,9 +384,25 @@ module kqlFunctions 'modules/kql-functions.bicep' = if (!empty(logAnalyticsWorks
     environmentName: environmentName
   }
 }
+// Method 6B chargeback workbook (BUILD-SPEC 11): created here, tagged, on the reused workspace.
+module workbook 'modules/workbook.bicep' = if (!empty(logAnalyticsWorkspaceId)) {
+  name: 'workbook-${resourceToken}'
+  params: {
+    location: location
+    tags: tags
+    workspaceId: logAnalyticsWorkspaceId
+    environmentName: environmentName
+    method2Available: companionFnChargeback
+  }
+  dependsOn: [
+    kqlFunctions
+  ]
+}
+
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
 output APIM_PATH string = apimPath
+output WORKBOOK_ID string = workbook.?outputs.id ?? ''
 output TARGET_AGENT_NAME string = targetAgentName
 output FOUNDRY_PROJECT_ENDPOINT string = existingRefs.?outputs.foundryProjectEndpoint ?? ''
 output LOG_ANALYTICS_WORKSPACE_ID string = existingRefs.?outputs.logAnalyticsWorkspaceId ?? logAnalyticsWorkspaceId

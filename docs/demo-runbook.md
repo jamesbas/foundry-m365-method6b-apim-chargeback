@@ -333,3 +333,54 @@ Checked in December 2026 on the M5 smoke traffic: one row per day, user and mode
 companion's `ModelPricing_CL`, `GatewayJwt` / `Exact`, cost center `unassigned` because
 `UserDirectory_CL` is empty (the companion's script 50 loads it). All five calls reconciled as
 `Match`.
+
+## 9. Workbook, probes, findings and export (BUILD-SPEC 11, 12.4, 17)
+
+**Workbook.** `azd provision` deploys `workbooks/method6b-chargeback.workbook.json` as a new shared
+workbook, "Method 6B chargeback (<environment>)", on the reused workspace (`WORKBOOK_ID`). It never
+edits the companion's workbook. Tabs: Overview, Per-user chargeback, Enforcement (429s and the
+tokens left when each call was admitted), Reconciliation, Method 2 vs 6B (shown only when
+discovery finds the companion's `fn_Chargeback`) and Export. Check every
+workbook query against the workspace with:
+
+```powershell
+python tests/kql/run_kql_tests.py --workbook
+```
+
+**Probes (inside the VNet).** `scripts/60-probe.py` sends gateway calls as one or more users and
+records only user object IDs, status codes, response IDs and timings (no tokens, prompts or
+replies):
+
+- T3 throttling: calls the first user until APIM returns 429 (`--throttle-calls`, default 12),
+  then checks the other users still get through.
+- T6 multi-turn: a follow-up call with `previous_response_id` must recall a neutral fact from the
+  first call.
+- T8 sampling: the exact call log, so the findings script can check every call reached the logs.
+
+```bash
+python3 scripts/60-probe.py --host <APIM_GATEWAY_HOST> --agent <TARGET_AGENT_NAME> \
+  --scope <ENTRA_GATEWAY_SCOPE> --out out/probe-results.json
+```
+
+The first user's token comes from `DefaultAzureCredential` or `GATEWAY_ACCESS_TOKEN`; more users
+come from `GATEWAY_ACCESS_TOKEN_2`, `_3` and so on. Copy `out/probe-results.json` back to the
+laptop. Wait about 60 seconds between runs so the per-user token window resets.
+
+**Findings (anywhere).** After about 15 minutes of ingestion:
+
+```powershell
+python scripts/70-findings.py --probe out/probe-results.json
+```
+
+It writes `out/findings.md` and `out/findings.json` with a result for every T and V item
+(BUILD-SPEC 12.4, 17): `PASS`, `FAIL`, `PARTIAL`, `RECORDED` (a measurement with no pass mark, such as T5),
+`BLOCKED` (a prerequisite is missing, such as the Copilot Studio agent), `NOT RUN` or `N/A`, each
+with its evidence.
+
+**Export (anywhere).** `python scripts/80-export-chargeback.py --month 2026-12` writes
+`out/chargeback-costcenter-<month>.csv` per cost center, department, agent and model, with no user
+IDs, and exits 1 if the totals don't match `fn6b_Chargeback`.
+
+Checked in December 2026: the workbook showed per-user cost and the probe's 429s. User 1 got a 429
+with `Retry-After` once its allowance ran out, and multi-turn recall passed. T3 was only partly
+checked because there was one test user.

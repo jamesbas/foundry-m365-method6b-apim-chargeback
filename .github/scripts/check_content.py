@@ -42,6 +42,11 @@ ALLOWED_GUIDS = {
     "04b07795-8ddb-461a-bbee-02f9e1bf7b46": "Azure CLI public client app ID (first-party)",
 }
 # Values shorter than this are too generic to block by substring.
+# Workbook item IDs: version-5 (name-based) GUIDs on an "id" line in workbooks/*.json. Subscription,
+# tenant and object IDs are version 4, so they're still caught.
+WORKBOOK_ITEM_ID_RE = re.compile(
+    r'^\s*"id": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-5[0-9a-fA-F]{3}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",?\s*$'
+)
 MIN_DENY_LEN = 6
 # azd keys whose values are resource names or IDs. Model names aren't companion resource names, and
 # PUBLISH_* keys hold publishing metadata (for example a developer display name), not resources.
@@ -236,6 +241,8 @@ def check_forbidden(files: Iterable[str], deny: list[tuple[str, str]]) -> list[s
         if text is None:
             continue
         for n, line in enumerate(text.splitlines(), 1):
+            if rel.startswith("workbooks/") and WORKBOOK_ITEM_ID_RE.match(line):
+                continue
             for guid in GUID_RE.findall(line):
                 if guid.lower() not in ALLOWED_GUIDS:
                     errors.append(

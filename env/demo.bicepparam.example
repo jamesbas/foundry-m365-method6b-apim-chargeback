@@ -70,3 +70,4 @@ param apimAppInsightsLoggerName = '<from discovery: APIM_APPINSIGHTS_LOGGER_NAME
 param apimCreateAzureMonitorLogger = false
 param apimCreateAzureMonitorDiagnostic = false
 param apimDiagnosticCategories = ['GatewayLlmLogs']
+param companionFnChargeback = false

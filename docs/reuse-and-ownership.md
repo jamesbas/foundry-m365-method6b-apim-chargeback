@@ -110,6 +110,10 @@ make it work, they add children that section 4.4 doesn't list. Each one is a led
 The `privatelink.azure-api.net` zone and its link to the jump box VNet are created here, so
 they aren't ledger children. Path A adds none of these.
 
+The chargeback workbook (`WORKBOOK_ID`) is also created here, as its own resource tagged with
+`azd-env-name`. It points at the reused workspace but isn't a child of it, and the companion's
+workbook is never edited.
+
 `azd provision` won't start until discovery has written the ledger (preprovision hook).
 
 Resources this environment created carry its `azd-env-name` tag. On a rerun, discovery reports

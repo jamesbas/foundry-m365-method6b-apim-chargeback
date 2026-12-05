@@ -4,7 +4,7 @@
 let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic) [
     datetime(2026-12-01T10:00:00Z), "c-ok", "foundry-agent", 200, "10.251.0.5",
         dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}},
-                 {"message": "gateway-usage", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "responseId": "resp_1", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3"}}]),
+                 {"message": "gateway-usage", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "responseId": "resp_1", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3", "remainingTokens": "1636"}}]),
     datetime(2026-12-01T10:01:00Z), "c-throttled", "foundry-agent", 429, "10.252.0.6",
         dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}}]),
     datetime(2026-12-01T10:02:00Z), "c-401", "foundry-agent", 401, "10.251.0.5", dynamic(null),
@@ -20,4 +20,5 @@ union
     (print Check = "user from the gateway-call trace", Passed = toscalar(ok | project UserOid) == "oid-a", Detail = toscalar(ok | project UserOid)),
     (print Check = "response id from the gateway-usage trace", Passed = toscalar(ok | project ResponseId) == "resp_1", Detail = toscalar(ok | project ResponseId)),
     (print Check = "429 flagged as throttled", Passed = toscalar(calls | where CorrelationId == "c-throttled" | project IsThrottled) == true, Detail = ""),
-    (print Check = "rejected call kept without a user", Passed = toscalar(calls | where CorrelationId == "c-401" | project UserOid) == "", Detail = "")
+    (print Check = "rejected call kept without a user", Passed = toscalar(calls | where CorrelationId == "c-401" | project UserOid) == "", Detail = ""),
+    (print Check = "remaining tokens from the usage trace", Passed = toscalar(ok | project RemainingTokens) == 1636, Detail = tostring(toscalar(ok | project RemainingTokens)))

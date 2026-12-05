@@ -3,13 +3,14 @@
 //                 including rejected calls (401, 404, 429), which have no user.
 // Parameters:     start:datetime, end:datetime.
 // Output:         TimeGenerated, CorrelationId, UserOid, AgentName, ResponseId, ResponseCode,
-//                 IsThrottled, CallerIpAddress.
+//                 IsThrottled, RemainingTokens (llm-token-limit's allowance left when the call was
+//                 admitted; null for older calls and rejected calls), CallerIpAddress.
 // Capture points: C2. UserOid comes only from the gateway-call trace record, which the policy
 //                 writes after validate-azure-ad-token, from the validated token's oid claim.
 // TraceRecords shape (checked on live rows, December 2026): an array of
 //   { message, severity, timestamp, source, metadata }. The policy writes message "gateway-call"
 //   (metadata userOid, agentName, authMode) and, on 200, "gateway-usage" (metadata userOid,
-//   agentName, responseId, model, inputTokens, outputTokens).
+//   agentName, responseId, model, inputTokens, outputTokens, remainingTokens).
 // CallerIpAddress is the address Power Platform calls from: a delegated subnet address once the
 // enterprise policy is linked (V10).
 ApiManagementGatewayLogs
@@ -20,7 +21,8 @@ ApiManagementGatewayLogs
     summarize
         UserOid = take_anyif(tostring(Trace.metadata.userOid), tostring(Trace.message) == "gateway-call"),
         AgentName = take_anyif(tostring(Trace.metadata.agentName), tostring(Trace.message) == "gateway-call"),
-        ResponseId = take_anyif(tostring(Trace.metadata.responseId), tostring(Trace.message) == "gateway-usage")
+        ResponseId = take_anyif(tostring(Trace.metadata.responseId), tostring(Trace.message) == "gateway-usage"),
+        RemainingTokens = take_anyif(toint(Trace.metadata.remainingTokens), tostring(Trace.message) == "gateway-usage")
 )
 | project
     TimeGenerated,
@@ -30,4 +32,5 @@ ApiManagementGatewayLogs
     ResponseId,
     ResponseCode = toint(ResponseCode),
     IsThrottled = toint(ResponseCode) == 429,
+    RemainingTokens,
     CallerIpAddress
