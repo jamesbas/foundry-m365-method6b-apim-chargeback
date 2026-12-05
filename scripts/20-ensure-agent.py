@@ -15,8 +15,9 @@ A created agent uses --model, TARGET_AGENT_MODEL or the first reused model deplo
 metadata createdBy = foundry-m365-method6b:<env> so teardown can find it.
 
 Token: FOUNDRY_ACCESS_TOKEN if set, else DefaultAzureCredential or the Azure CLI.
-Then sets TARGET_AGENT_NAME (and TARGET_AGENT_CREATED=true for a created agent) in the azd
-environment when azd is available, or prints the commands to run on the laptop.
+Then sets TARGET_AGENT_NAME and TARGET_AGENT_CREATED (true only when the agent carries this
+environment's createdBy metadata) in the azd environment when azd is available, or prints the
+commands to run on the laptop.
 REST: Microsoft Foundry aiproject v1 (Agents - get, list; POST /agents/{name}/versions creates an
 agent with its first version).
 """
@@ -38,7 +39,9 @@ from scripts.lib.foundry_rest import (
     FOUNDRY_SCOPE,
     TokenError,
     check_reachable,
+    created_by_env,
     get_token,
+    owner_tag,
     request,
 )
 
@@ -159,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     wanted = args.agent or values.get("TARGET_AGENT_NAME") or ""
     prefix = args.name_prefix or values.get("NAME_PREFIX") or "fm6b"
-    env_name = values.get("AZURE_ENV_NAME") or "unknown"
+    # The agent's createdBy metadata names the environment, so teardown deletes only its own agent.
+    env_name = values.get("AZURE_ENV_NAME") or args.environment or ""
 
     try:
         token = get_token(FOUNDRY_SCOPE, "FOUNDRY_ACCESS_TOKEN")
@@ -190,7 +194,20 @@ def main(argv: list[str] | None = None) -> int:
     if action == "reuse":
         print(f"Reused: prompt agent {name}.")
         updates["TARGET_AGENT_NAME"] = name
+        # Teardown deletes the agent only if this environment created it.
+        if env_name:
+            agent = next(
+                (a for a in agents if str(a.get("name", "")).lower() == name.lower()),
+                None,
+            )
+            updates["TARGET_AGENT_CREATED"] = (
+                "true" if created_by_env(agent, env_name) else "false"
+            )
     elif action == "create":
+        if not env_name:
+            parser.error(
+                "No azd environment name for the agent's createdBy metadata. Pass --environment <azd environment>."
+            )
         model = args.model or values.get("TARGET_AGENT_MODEL") or first_model(values)
         if not model:
             parser.error("No model deployment for the new agent. Pass --model.")
@@ -201,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
                 "instructions": INSTRUCTIONS,
             },
             "description": "Method 6B demo agent behind the private APIM gateway.",
-            "metadata": {"createdBy": f"foundry-m365-method6b:{env_name}"},
+            "metadata": {"createdBy": owner_tag(env_name)},
         }
         quoted = urllib.parse.quote(name, safe="")
         created = request(

@@ -1,7 +1,9 @@
 # Demo runbook
 
-Milestones M6 and M10 complete this runbook from BUILD-SPEC section 12 (portal steps, smoke tests
-S1–S4, tests T1–T8 and the `99-teardown.ps1 -WhatIf` output).
+The operator's steps for BUILD-SPEC section 12, milestone by milestone, with what each step
+changes and where it must run. Steps marked **inside the VNet** run on the jump box (or over
+VPN or ExpressRoute); everything else runs anywhere. The README's automated-vs-manual table
+summarizes the same steps.
 
 ## 1. Prerequisites and discovery (anywhere)
 
@@ -168,11 +170,14 @@ includes Foundry Agent Consumer.
 
 **Agent (inside the VNet).** `20-ensure-agent.py` reuses `TARGET_AGENT_NAME` (or the project's
 only prompt agent) and creates a prompt agent on a reused model deployment only when there's
-none. It refuses a hosted agent. Then set the name on the laptop:
+none. It refuses a hosted agent. A created agent carries `createdBy =
+foundry-m365-method6b:<environment>`, the only agent teardown will delete. Then set the values
+it prints on the laptop:
 
 ```bash
-python3 scripts/20-ensure-agent.py --endpoint <FOUNDRY_PROJECT_ENDPOINT> [--agent <name>]
+python3 scripts/20-ensure-agent.py --endpoint <FOUNDRY_PROJECT_ENDPOINT> --environment <azd environment> [--agent <name>]
 azd env set TARGET_AGENT_NAME <name>          # on the laptop, as the script prints
+azd env set TARGET_AGENT_CREATED <true|false>
 ```
 
 **Provision (anywhere, with the operator's go-ahead).** Rerun discovery, then `azd provision`.
@@ -384,3 +389,100 @@ IDs, and exits 1 if the totals don't match `fn6b_Chargeback`.
 Checked in December 2026: the workbook showed per-user cost and the probe's 429s. User 1 got a 429
 with `Retry-After` once its allowance ran out, and multi-turn recall passed. T3 was only partly
 checked because there was one test user.
+
+## 10. Teardown (BUILD-SPEC 14) (anywhere; the created-agent step inside the VNet)
+
+Tear down **this repo first**, then the companion. First the manual steps: unpublish or delete
+the Copilot Studio agent, remove the custom connector and its connections, and have a Power
+Platform admin unlink the policy with `./scripts/15-enterprise-policy.ps1 -Unlink`. Then:
+
+```powershell
+./scripts/99-teardown.ps1 -WhatIf      # the plan; changes nothing
+./scripts/99-teardown.ps1              # type the environment name to confirm
+```
+
+Options: `-Force` (no prompts), `-KeepEntraApps`, `-RestoreApimPublicAccess` (path B),
+`-TimeoutMinutes`. The rules are in [reuse-and-ownership.md](reuse-and-ownership.md#teardown-scripts99-teardownps1).
+
+`-WhatIf` on this demo in December 2026 (path A; names replaced with placeholders):
+
+```text
+Teardown of azd environment <env> (resource group <resource-group> is never deleted).
+
+Manual steps first (BUILD-SPEC 14 step 1):
+  1. Unpublish or delete the Copilot Studio agent (Teams and Microsoft 365 Copilot channels).
+  2. Remove the custom connector and its connections from the Power Platform environment.
+  3. A Power Platform admin unlinks the enterprise policy: ./scripts/15-enterprise-policy.ps1 -Unlink
+     (subnets can't be deleted while linked; expect up to 30 minutes of instability).
+
+Children to remove from reused resources, in this order (20)
+  [roleAssignment] Foundry Agent Consumer on <foundry-account>/<foundry-project>
+  [diagnosticSetting] foundry-m365-method6b-<env>
+  [apimApi] <apim>/foundry-agent
+  [apimBackend] <apim>/foundry-agent-project
+  [apimNamedValue] <apim>/foundry-agent-auth-mode
+  [apimNamedValue] <apim>/foundry-agent-tpm-per-user
+  [apimNamedValue] <apim>/foundry-agent-allowed-agents
+  [apimNamedValue] <apim>/foundry-agent-audience
+  [apimNamedValue] <apim>/foundry-agent-tenant-id
+  [savedSearch] <workspace>/fn6b_Reconciliation
+  [savedSearch] <workspace>/fn6b_Chargeback
+  [savedSearch] <workspace>/fn6b_Usage
+  [savedSearch] <workspace>/fn6b_AgentRuns
+  [savedSearch] <workspace>/fn6b_StudioEvents
+  [savedSearch] <workspace>/fn6b_GatewayTokens
+  [savedSearch] <workspace>/fn6b_GatewayCalls
+  [privateDnsZoneLink] <apim>.azure-api.net/link-vnet-fm6b-pp2-westus-<token>
+  [privateDnsZoneLink] <apim>.azure-api.net/link-vnet-fm6b-pp1-eastus-<token>
+  [vnetPeering] <jumpbox-vnet>/to-vnet-fm6b-pp2-westus-<token>
+  [vnetPeering] <jumpbox-vnet>/to-vnet-fm6b-pp1-eastus-<token>
+
+Created resources to delete, in this order (6)
+  [microsoft.insights/workbooks] <workbook-guid>
+  [microsoft.powerplatform/enterprisepolicies] ep-fm6b-6b-<token>
+  [microsoft.network/virtualnetworks] vnet-fm6b-pp1-eastus-<token>
+  [microsoft.network/virtualnetworks] vnet-fm6b-pp2-westus-<token>
+  [microsoft.network/networksecuritygroups] nsg-fm6b-pp1-eastus-<token>
+  [microsoft.network/networksecuritygroups] nsg-fm6b-pp2-westus-<token>
+
+Entra app registrations to delete (their 2 app role assignments go with them) (2)
+  fm6b-6b-gateway (app ID <app-id>)
+  fm6b-6b-connector (app ID <app-id>)
+
+Held back (0)
+  (none)
+
+Local files with user IDs to delete (1)
+  out\probe-results.json
+
+Left alone (reused or not owned; never deleted) (23)
+  Resource group: <resource-group> (not owned)
+  Foundry account: <foundry-account> (reused)
+  Foundry project: <foundry-project> (reused)
+  Foundry agent: demo-prompt-agent (reused)
+  Model deployments: gpt-4.1,gpt-6.2-sol (reused)
+  Foundry VNet and pe-subnet: <foundry-vnet> (reused)
+  Private DNS zone privatelink.services.ai.azure.com: privatelink.services.ai.azure.com (reused)
+  Private DNS zone privatelink.cognitiveservices.azure.com: privatelink.cognitiveservices.azure.com (reused)
+  Private DNS zone privatelink.openai.azure.com: privatelink.openai.azure.com (reused)
+  Jump box, Bastion and jump box VNet: <jumpbox> (reused)
+  Log Analytics workspace: <workspace> (reused)
+  Application Insights: <app-insights> (reused)
+  Azure Monitor private link scope: <private-link-scope> (reused)
+  API Management: <apim> (reused)
+  Gateway VNet (APIM): <jumpbox-vnet> (reused)
+  APIM private DNS zone: <apim>.azure-api.net (reused)
+  Reference table ModelPricing_CL: ModelPricing_CL (reused)
+  Reference table UserDirectory_CL: UserDirectory_CL (reused)
+  Reference table AgentsUsageReport_CL: AgentsUsageReport_CL (reused)
+  Companion KQL functions (fn_*): 10 functions (reused)
+  Test user group: <group-object-id> (not owned)
+  Role: APIM identity -> Monitoring Metrics Publisher (App Insights) (not owned)
+  Role: operators -> Log Analytics Reader (workspace) (not owned)
+
+What if: nothing was changed. Run without -WhatIf to tear down.
+```
+
+Log Analytics Reader for the operators and Monitoring Metrics Publisher for APIM's identity
+already existed (the companion granted them), so they're listed as not owned and left alone. The policy wasn't
+linked to a Power Platform environment, so nothing was held back.

@@ -1,8 +1,8 @@
 # Reuse and ownership
 
 This repo runs next to the Method 2 companion repo and reuses the Azure resources it created
-(BUILD-SPEC section 4). It finds them first and creates only what's missing. The full guide
-(teardown, allowed changes per resource) is completed in milestone M10.
+(BUILD-SPEC section 4). It finds them first, creates only what's missing, and records every
+child it adds to a reused resource so teardown can remove exactly those.
 
 **Teardown order:** tear down **this repo first**, then the companion repo. The companion's
 teardown deletes the Foundry account, workspace and APIM this repo depends on.
@@ -127,3 +127,68 @@ leaves them out of the address overlap check; it never reuses them as someone el
 | `reused` | Found by discovery (usually the companion's) | Left alone; only this repo's children are removed |
 | `this repo` | Created here, tagged `azd-env-name = <this environment>` | Deleted |
 | `not owned` | The resource group, the test user group | Never deleted |
+
+## Allowed changes to reused resources (BUILD-SPEC 4.4)
+
+| Reused resource | What this repo may add or change |
+|---|---|
+| Foundry account and project | Nothing at the control plane. A Foundry Agent Consumer role assignment for APIM's managed identity |
+| APIM | The `foundry-agent` API with its operation and policy, `foundry-agent-*` named values, a backend, loggers and diagnostics it lacks, a diagnostic setting for gateway and LLM logs; path B only, an inbound private endpoint and `publicNetworkAccess = Disabled` after the consumer check |
+| Private DNS zones | VNet links to the delegated VNets |
+| Foundry VNet and jump box VNet | Peerings with the delegated VNets (and, paths B and C, the gateway VNet) |
+| Log Analytics workspace | `fn6b_*` saved functions; missing reference tables. Never the companion's tables or `fn_*` functions |
+| Application Insights | Nothing; APIM's logger only writes to it |
+
+Tags on reused resources are never changed.
+
+## Teardown (`scripts/99-teardown.ps1`)
+
+Tear down **this repo first**, then the companion. Preview first:
+
+```powershell
+./scripts/99-teardown.ps1 -WhatIf
+```
+
+The script builds its plan from the ledger and from the resources in `AZURE_RESOURCE_GROUP`
+tagged **both** `azd-env-name = <environment>` and `demo = foundry-m365-method6b`, so another azd
+project with the same environment name is never touched. The rules are in
+`scripts/lib/teardown.py` and tested in `tests/test_teardown.py`:
+
+1. **Manual first.** Unpublish or delete the Copilot Studio agent, remove the custom connector
+   and its connections, and have a Power Platform admin run
+   `./scripts/15-enterprise-policy.ps1 -Unlink`. While the ledger shows a link, the enterprise
+   policy, the delegated VNets and their NSGs are held back.
+2. **Plan and confirm.** Shows the children it will remove, the created resources it will
+   delete, what it holds back and why, the Entra apps, local files with user IDs, and every
+   reused resource it leaves alone. Then asks you to type the environment name (`-Force` skips
+   all prompts).
+3. **Children on reused resources,** in this order: role assignments, diagnostic settings, the
+   `foundry-agent` API (its operation, policy and API diagnostics go with it), APIM diagnostics
+   and loggers it added, the backend, named values, `fn6b_*` functions, DNS zone links, VNet
+   peerings. The API goes before the named values its policy uses. Each removal also removes
+   the ledger entry.
+4. **APIM public access (path B only).** Asks whether to restore the recorded value (or pass
+   `-RestoreApimPublicAccess`). The default leaves APIM private and keeps everything it needs to
+   stay reachable: the private endpoint, the gateway VNet and its NSGs, the
+   `privatelink.azure-api.net` zone and links, and the peerings and DNS links to the gateway
+   VNet. A private-only APIM with no endpoint is unreachable. If script 10 never disabled public
+   access, there's nothing to keep and they're all removed.
+5. **Created resources,** in dependency order: workbook, reference tables, enterprise policy,
+   private endpoints, a created APIM (path C; purged after deletion), DNS zone links and zones,
+   VNets, NSGs, a Copilot Studio Application Insights, model deployments. A tagged resource that
+   the ledger records as reused is never deleted; it's reported as a conflict.
+6. **A created agent** (`TARGET_AGENT_CREATED=true`): deleted through the Foundry data plane,
+   only if its `createdBy` metadata names this environment, so this step needs the VNet. A
+   reused agent is never deleted.
+7. **Entra apps** (`<namePrefix>-6b-gateway`, `<namePrefix>-6b-connector`) after a separate
+   confirmation, or kept with `-KeepEntraApps`. An app is deleted only if it carries the tag
+   `foundry-m365-method6b:<environment>`, because script 05 adopts an existing app of the same
+   name. Their app role assignments go with them. Deleted apps stay recoverable in Entra for 30
+   days.
+8. **Verify.** Reports anything planned that still exists, and each reused resource's state.
+   For APIM, it compares public network access and the API list with the ledger's before
+   snapshot. Deletes local `out/` files that contain user IDs. Exits 1 if anything planned
+   remains.
+
+It never deletes the resource group, a reused resource, or anything that neither the ledger
+nor both tags mark as this environment's.

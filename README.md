@@ -1,67 +1,291 @@
 # Foundry agents in Microsoft 365 Copilot and Teams through Copilot Studio and a private APIM (Method 6B)
 
-Users in Microsoft 365 Copilot and Teams talk to a Copilot Studio agent that calls a **private**
-Foundry agent through a **private APIM** over Power Platform virtual network support. APIM
-validates each user's token, enforces per-user token limits and logs user-level usage for
-showback and chargeback. No part of the path is reachable from the public internet.
+Microsoft 365 Copilot and Teams can only call agent endpoints on the public internet, so a
+private Foundry project can't publish to them directly. Method 6B keeps the whole path private
+**and** puts a gateway in front of the agent. Users talk to a Copilot Studio agent. Its custom
+connector calls run in a Power Platform delegated subnet and reach a **private APIM**, which:
+
+- validates each user's Entra token;
+- enforces a **per-user token limit**;
+- logs user-level usage for showback and chargeback;
+- calls the private Foundry agent as its own managed identity.
+
+Nothing on the path is reachable from the public internet.
+
+```mermaid
+flowchart LR
+  U["Teams / Microsoft 365 Copilot"] --> CS["Copilot Studio agent<br/>(Managed Environment)"]
+  CS --> CC["Custom connector<br/>user's Entra token"]
+  CC -- "delegated subnets<br/>(eastus + westus)" --> APIM["Private APIM<br/>validate token, per-user token limit,<br/>gateway + LLM logs"]
+  APIM -- "managed identity,<br/>private endpoint" --> AG["Private Foundry agent"]
+  APIM -. "logs" .-> LAW[("Log Analytics<br/>fn6b_* functions, workbook")]
+  AG -. "traces" .-> LAW
+```
+
+*Created by this repo: the delegated VNets and enterprise policy, the APIM API, policy and
+logging, the KQL functions, the workbook and two Entra apps. Reused from the Method 2 companion
+repo: the Foundry account, project, models and agent, the workspace, Application Insights, DNS
+zones, the jump box and its APIM.* The full diagrams are in
+[docs/architecture.md](docs/architecture.md).
+
+## Method 2 vs Method 6B
 
 This repo is the sibling of the Method 2 companion repo,
-[foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
-Azure resources the companion created, reuses them, and creates only what's missing.
+[foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). Read its
+[why-method-2.md](https://github.com/jamesbas/foundry-m365-chargeback/blob/main/docs/why-method-2.md)
+for the full comparison.
 
-> **Status:** M6 (Copilot Studio) is built but paused until a Power Platform environment exists in this subscription's tenant; M7's Foundry trace join (C4) is confirmed; M8's KQL functions price and attribute the gateway traffic; M9 adds the workbook, probes, findings report and cost-center export. The full README follows
-> [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
+| | Method 2 (companion) | Method 6B (this repo) |
+|---|---|---|
+| Front end | Foundry's REST publishing to Microsoft 365 | A Copilot Studio agent with a custom connector |
+| Gateway in front of the agent | None | Private APIM |
+| Per-user tracking | Yes, from telemetry joins | Yes, from the token APIM validated (`GatewayJwt`, `Exact`) |
+| Per-user enforcement (token limits, throttling) | No | Yes (`llm-token-limit` keyed on the user) |
+| Extra cost and moving parts | None | Copilot Studio capacity, premium connector, Managed Environment, delegated subnets in two regions, an environment-wide network policy |
 
-**Teardown order:** tear down this repo first, then the companion repo
-([docs/reuse-and-ownership.md](docs/reuse-and-ownership.md)).
+Choose Method 2 by default. Choose Method 6B when you need per-user quotas or throttling, or a
+user identity verified at a gateway.
 
-## Quick start (so far)
+## What the demo proves, and what it doesn't
 
-1. Point the azd environment at the existing resource group and the companion repo:
-   `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_LOCATION`, `COMPANION_REPO_PATH` and
-   `COMPANION_ENV_NAME` (`azd env set`).
-2. `./scripts/00-check-prereqs.ps1` (add `-SkipPowerPlatform` until the pac CLI and
-   `POWER_PLATFORM_ENVIRONMENT_ID` are set up).
-3. `./scripts/01-discover.ps1`, from the jump box to include the Foundry agent. Review the reuse
-   table.
-4. `azd provision` (with the operator's go-ahead): the Power Platform delegated VNets in both
-   regions, peerings with the gateway VNet, APIM DNS zone links and the enterprise policy.
-5. A Power Platform admin links the policy: `./scripts/15-enterprise-policy.ps1 -Link` (expect up
-   to 30 minutes of connection instability in that environment), then runs `-Diagnose`.
-6. `./scripts/05-entra-apps.ps1` (Entra apps), then rerun `01-discover.ps1` and `azd provision`
-   for the role assignments ([runbook section 4](docs/demo-runbook.md)).
-7. On the jump box: `scripts/20-ensure-agent.py`, then `azd env set TARGET_AGENT_NAME <name>`,
-   `azd provision` for the foundry-agent API, and smoke tests S3/S4
-   ([runbook section 5](docs/demo-runbook.md)).
-8. Copilot Studio: `scripts/30-build-connector.ps1 -Deploy`, build the agent once, then
-   `scripts/35-import-solution.ps1 -Export` ([runbook section 6](docs/demo-runbook.md)).
-9. On the jump box: `scripts/60-probe.py`. Then anywhere: `scripts/70-findings.py --probe
-   out/probe-results.json` and `scripts/80-export-chargeback.py` ([runbook section 9](docs/demo-runbook.md)).
+| # | Goal | Status in this build (`out/findings.md`) |
+|---|---|---|
+| G1 | Nothing is publicly reachable | Proved: S1, S2 (path A, internal-mode APIM) |
+| G2 | Copilot Studio reaches the private APIM over Power Platform VNet support | **Not yet run**: needs a Power Platform environment in the subscription's tenant (T1, T2, V3, V10) |
+| G3 | The user's identity is verified at the gateway | Proved: S3, S4; every gateway row carries the validated `oid` |
+| G4 | Per-user enforcement | Proved for one user: 429 with `Retry-After` at the limit (T3 partial; needs a second test user) |
+| G5 | Exact per-user chargeback | Proved: priced, attributed rows; gateway tokens match Foundry traces (T4, V1, V2) |
+| G6 | Reuse the companion's estate | Proved: discovery reused 19 resources and created only the rest |
+| G7 | Method 2 and Method 6B side by side | Proved: the workbook's Method 2 vs 6B tab |
 
-## What's automated vs manual (so far)
+**Not in scope:**
+
+- **Replacing Method 2.** It stays the default.
+- **Native publishing from Foundry.** Users reach the Copilot Studio agent, not a
+  Foundry-published one.
+- **Copilot Studio's "Add Foundry agent" connected agent, or A2A (Method 7).** Alternatives to
+  watch.
+- **An agent flow with "HTTP with Microsoft Entra ID (preauthorized)" (option A).** It calls
+  with one shared identity, so it gives showback only. This repo uses a per-user OAuth custom
+  connector instead.
+- **The AI gateway on the agent's model calls (C5, Phase 2).** A disabled flag only.
+- **Production hardening.** Out of scope: multi-region APIM, customer-managed keys, private
+  Log Analytics query access, and Power Platform data loss prevention design.
+
+## Reuse and ownership
+
+`scripts/01-discover.ps1` finds each resource in this order: an azd override, then the
+companion's azd environment (read-only), then Azure Resource Graph. If nothing is found, it
+marks the resource **create**. It checks each found resource's fitness, writes the decisions
+to azd values, and writes a reuse ledger (`.azure/<env>/reuse-ledger.json`). Every child this
+repo later adds to a reused resource goes into the ledger, so teardown removes exactly those.
+
+The reuse table from this demo's run (path A):
+
+| Resource | Decision | Source |
+|---|---|---|
+| Resource group | reused (not owned) | azd override |
+| Foundry account, project, model deployments | reused | companion |
+| Foundry agent | reused | previous run (verified from the jump box) |
+| Foundry VNet, jump box and Bastion | reused | companion |
+| Foundry private DNS zones (3) | reused | Resource Graph |
+| Log Analytics, Application Insights, private link scope | reused | companion |
+| API Management (Developer, internal VNet mode) | reused | companion |
+| Gateway VNet and APIM private DNS zone | reused | Resource Graph |
+| Reference tables (`ModelPricing_CL`, `UserDirectory_CL`, `AgentsUsageReport_CL`), `fn_*` functions | reused | Resource Graph |
+| Test user group | reused (not owned) | companion |
+| Power Platform VNets, enterprise policy, peerings, APIM logging, workbook | create | new |
+| Role: APIM identity → Foundry Agent Consumer | create | new |
+| Entra apps (gateway, connector) | this repo | Entra |
+
+**Teardown order: tear down this repo first, then the companion.** The companion's teardown
+deletes the Foundry account, workspace and APIM this repo depends on. See
+[docs/reuse-and-ownership.md](docs/reuse-and-ownership.md).
+
+## Prerequisites
+
+- **Azure:** Owner, or Contributor plus User Access Administrator, on the resource group.
+  Registered providers `Microsoft.PowerPlatform` and `Microsoft.ApiManagement` (script 00 checks
+  them). The companion repo provisioned through its M3, and through its M12 to reuse its APIM.
+- **Entra:** Application Administrator (or similar) for the two app registrations, and a tenant
+  admin for consent on the connector app.
+- **Power Platform:** a dedicated **Managed Environment** with Dataverse, in the region whose
+  Azure pair matches the delegated VNets (default United States: eastus + westus), **in the same
+  Entra tenant as the Azure subscription**. A Power Platform admin links the enterprise policy.
+- **Licenses:** Copilot Studio capacity, the premium connector entitlement, and Microsoft 365
+  Copilot or Teams for the test users.
+- **Test users:** at least two, in the test user group, assigned to the gateway app.
+- **Tools:** PowerShell 7, Python 3.11, Azure CLI with Bicep, azd, and the pac CLI (pinned in
+  script 00) for the Copilot Studio steps.
+- **Network:** a jump box, VPN or ExpressRoute into the VNet for the steps marked "inside the
+  VNet".
+
+### Without a Power Platform environment
+
+The gateway and chargeback layer stands on its own. Run steps 1–4, 6, 7 and 10 of the quick
+start: discovery, provisioning, Entra apps, the target agent, smoke tests, probes, findings and
+export. Then call the gateway from inside the VNet with a user token for the gateway app.
+`scripts/60-probe.py` does exactly that. You get the private APIM, per-user token limits,
+attributed chargeback, the workbook and the reconciliation against Foundry traces.
+
+The findings report marks the Microsoft 365 items (T1, T2, V3, V4, V7, V10) as BLOCKED until
+the front end exists. Add it later without changing the gateway: steps 5, 8 and 9.
+
+## Quick start
+
+| # | Step | Where |
+|---|---|---|
+| 1 | Point azd at the resource group and the companion: `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_LOCATION`, `COMPANION_REPO_PATH`, `COMPANION_ENV_NAME` (`azd env set`). Then `./scripts/00-check-prereqs.ps1` and `./scripts/01-discover.ps1`; review the reuse table | Anywhere; rerun discovery inside the VNet for the agent row |
+| 2 | `azd provision`: creates only what discovery marked create, plus children on reused resources | Anywhere |
+| 3 | `./scripts/05-entra-apps.ps1`, admin consent on the connector app, then `01-discover.ps1` and `azd provision` again for the role assignments | Anywhere |
+| 4 | Paths B and C only: `./scripts/10-apim-private.ps1` | Anywhere |
+| 5 | A Power Platform admin runs `./scripts/15-enterprise-policy.ps1 -Link`, then `-Diagnose` (up to 30 minutes of instability) | Anywhere |
+| 6 | `python scripts/20-ensure-agent.py`, `azd env set TARGET_AGENT_NAME <name>`, `azd provision` | Inside the VNet, then anywhere |
+| 7 | `python scripts/25-smoke-gateway.py`: S1, S3, S4 inside the VNet; S2 outside | Both |
+| 8 | `./scripts/30-build-connector.ps1 -Deploy`, build the Copilot Studio agent once, `./scripts/35-import-solution.ps1 -Export`; paste the connector secret; publish to Teams and Microsoft 365 Copilot | Anywhere |
+| 9 | Test users follow `tests/test-plan.csv` | Teams and Microsoft 365 Copilot |
+| 10 | `python scripts/60-probe.py` (inside the VNet), then `scripts/70-findings.py` and `scripts/80-export-chargeback.py` | Both |
+
+Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/demo-runbook.md).
+
+## What's automated vs manual
 
 | Step | Automated | Manual | Notes |
 |---|---|---|---|
 | Choose the deployment target and companion environment | | Yes | azd values (BUILD-SPEC 6.1) |
 | Check prerequisites | Yes (script 00) | Register missing resource providers | Read-only |
 | Discover and decide reuse vs create | Yes (script 01) | Review the table | Jump box for the agent row |
-| Provision missing resources and children on reused ones | Yes (`azd provision`) | | Anywhere. Hooks: refuses to run before discovery; records children in the ledger |
-| Enterprise policy | Yes (Bicep) | A Power Platform admin links it (script 15 `-Link` or the admin center) | Up to 30 minutes of instability |
-| Subnet diagnostics from both delegated subnets | Yes (script 15 `-Diagnose`) | | After the link |
-| Make APIM private (paths B, C) | Yes (`azd provision`, script 10) | Typed confirmation after the consumer check | Path A: already private, nothing to do |
-| Gateway smoke tests S1, S2 | Yes (script 25) | | S1 on the jump box, S2 outside the VNet |
-| Entra apps (gateway, connector) and app assignments | Yes (script 05) | Admin consent on the connector app; the connector secret (M6) | Anywhere. Needs Application Administrator or similar |
+| Provision missing resources and children on reused ones | Yes (`azd provision`) | | Anywhere. Hooks refuse to run before discovery and record children in the ledger |
+| Entra apps (gateway, connector) and app assignments | Yes (script 05) | Admin consent on the connector app | Needs Application Administrator or similar |
 | Role assignments | Yes (`azd provision`, `modules/rbac.bicep`) | | Only the ones discovery finds missing |
-| Target agent | Yes (script 20: reuse, or create a prompt agent) | Set `TARGET_AGENT_NAME` on the laptop if run on the jump box | Inside the VNet |
-| foundry-agent API, policy and logging on APIM | Yes (`azd provision`) | | Reuses the APIM's loggers and diagnostic settings |
-| Gateway smoke tests S3, S4 | Yes (script 25) | | Inside the VNet, as an operator assigned to the gateway app |
-| Custom connector | Yes (script 30: render, create or update in the solution) | Create the solution once; paste the connector secret; copy the redirect URL to azd | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
-| Copilot Studio agent and Ask Foundry topic | Yes after the first build (script 35 imports; `-Export` unpacks into the repo) | Build it once in Copilot Studio; publish to Teams and Microsoft 365 Copilot; share | [copilot-studio/README.md](copilot-studio/README.md) |
-| KQL functions (`fn6b_*`) | Yes (`azd provision`) | | Fixture tests: `python tests/kql/run_kql_tests.py` ([runbook section 8](docs/demo-runbook.md)) |
-| Chargeback workbook | Yes (`azd provision`) | | New workbook on the reused workspace; `--workbook` checks its queries ([runbook section 9](docs/demo-runbook.md)) |
-| Probes T3, T6, T8 | Yes (script 60) | Get a gateway token for each extra test user | Inside the VNet |
-| Findings report (T1-T8, V1-V10) | Yes (script 70) | Review `out/findings.md` | Anywhere, about 15 minutes after the probes |
-| Cost-center export | Yes (script 80) | | Anywhere. No user IDs in the CSV |
+| Make APIM private (paths B, C) | Yes (script 10) | Typed confirmation after the consumer check | Path A: already private |
+| Enterprise policy | Yes (Bicep creates it; script 15 links it) | A Power Platform admin runs the link | Up to 30 minutes of instability |
+| Subnet diagnostics from both delegated subnets | Yes (script 15 `-Diagnose`) | | After the link |
+| Target agent | Yes (script 20: reuse, or create a prompt agent) | | Inside the VNet |
+| `foundry-agent` API, policy and logging on APIM | Yes (`azd provision`) | | Reuses the APIM's loggers and diagnostic settings |
+| Gateway smoke tests S1–S4 | Yes (script 25) | | S1, S3, S4 inside the VNet; S2 outside |
+| Custom connector and Copilot Studio solution | Yes (scripts 30, 35) | Create the solution and build the agent once; paste the connector secret | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
+| Publish the agent to Teams and Microsoft 365 Copilot | | Yes | Maker portal and Microsoft 365 admin center ([copilot-studio/README.md](copilot-studio/README.md)) |
+| Test conversations | | Yes | `tests/test-plan.csv` |
+| KQL functions and workbook | Yes (`azd provision`) | | Fixture and workbook query tests: `tests/kql/run_kql_tests.py` |
+| Probes, findings, export | Yes (scripts 60, 70, 80) | Review and sign off | Probes inside the VNet |
+| Model prices and cost centers | Reused from the companion | FinOps enters prices | No default prices |
+| Teardown | Yes (script 99) | Unpublish, remove the connector, unlink the policy | Created resources and children only; reused resources stay |
+
+## Capture points
+
+| # | Source | Workspace table | In this demo | Holds the user? | Method 2 equivalent |
+|---|---|---|---|---|---|
+| C1 | Copilot Studio custom events | `AppEvents` | With the front end | Yes | None |
+| C2 | APIM gateway log and trace | `ApiManagementGatewayLogs` | Yes | Yes, from the validated token | None |
+| C3 | APIM LLM log | `ApiManagementGatewayLlmLog` | Yes (message logging off) | Through C2 (`CorrelationId`) | C5 |
+| C4 | Foundry server-side traces | `AppDependencies`, `AppRequests` | Yes (reused) | Through the response ID | C3 |
+| C5 | AI gateway on the agent's model calls | — | No (flag only) | No | — |
+| C6 | Copilot Agents usage report | `AgentsUsageReport_CL` | Optional (manual) | Adoption only | C2 |
+
+## Per-user enforcement
+
+The policy ([apim/policies/foundry-agent.xml](apim/policies/foundry-agent.xml)) applies
+`llm-token-limit` with the validated `oid` as the counter key and
+`estimate-prompt-tokens="false"`, so it counts the tokens Foundry actually reports. Streaming is
+rejected, because streamed calls are always estimated. The call that crosses the limit still
+completes. Later calls from that user get **429** with `Retry-After` until the window resets.
+Other users aren't affected.
+
+Change the limits and reprovision:
+
+```powershell
+azd env set TOKENS_PER_MINUTE_PER_USER 5000      # default 2000
+azd env set TOKEN_QUOTA_PER_USER 200000          # optional; 0 = no quota
+azd env set TOKEN_QUOTA_PERIOD Daily
+azd provision
+```
+
+In Copilot Studio, the "Ask Foundry" topic tells the user they've reached their token limit
+and to try again in a minute. Whether the connector action exposes the 429 to the topic is
+still a VERIFY item.
+
+## Chargeback
+
+- `fn6b_GatewayCalls` reads the user and agent from the gateway trace.
+- `fn6b_GatewayTokens` reads tokens from the LLM log, or from the policy's usage trace as a
+  fallback.
+- `fn6b_Usage` joins the two on `CorrelationId`, and joins Foundry runs on the response ID.
+- `fn6b_Chargeback` prices tokens from `ModelPricing_CL`, adds department and cost center from
+  `UserDirectory_CL`, and labels every row `AttributionMethod = GatewayJwt`, `Confidence = Exact`.
+- `fn6b_Reconciliation` checks gateway token counts against Foundry's traces per response.
+
+The workbook, "Method 6B chargeback (<environment>)", has six tabs:
+
+- **Overview:** calls, users, tokens and cost by day; 429s by user.
+- **Per-user chargeback:** by user, cost center, agent and model.
+- **Enforcement:** tokens left and 429s over time.
+- **Reconciliation:** gateway vs Foundry token counts.
+- **Method 2 vs 6B:** shown when the companion's `fn_Chargeback` exists.
+- **Export:** cost-center level, no user IDs.
+
+`scripts/80-export-chargeback.py` writes the same cost-center CSV and checks its totals.
+Reconcile monthly against Cost Management, as in the companion.
+
+## Costs and teardown
+
+**Cost drivers** (no prices in this repo):
+
+- APIM: the companion's Developer APIM if reused (no SLA), or a Standard v2 on path C.
+- VNet peering traffic.
+- Copilot Studio capacity and the premium connector.
+- Log Analytics ingestion for gateway and LLM logs.
+
+Reuse avoids a second Foundry account, jump box, Bastion and workspace. The delegated VNets
+are free. Deallocate the jump box between sessions.
+
+**Teardown:** do the manual steps (unpublish the agent, remove the connector, unlink the
+policy), then `./scripts/99-teardown.ps1 -WhatIf` and `./scripts/99-teardown.ps1`. It removes
+only this environment's children and created resources (ledger entries, and resources tagged
+with both this environment and `demo = foundry-m365-method6b`). It verifies the result and never
+touches the resource group or a reused resource. The runbook's
+[section 10](docs/demo-runbook.md#10-teardown-build-spec-14-anywhere-the-created-agent-step-inside-the-vnet)
+shows the `-WhatIf` output.
+
+## Known limitations, open questions and VERIFY items
+
+**Validation results** (`python scripts/70-findings.py`, December 2026):
+
+| Result | Items |
+|---|---|
+| PASS | T4, T6, T7, T8, V1, V2, V5 |
+| PARTIAL | T3 (one test user), V9 (children present; rerun after the companion's next `azd provision`) |
+| RECORDED | T5 (gateway and Foundry counts match; a tool-using call still to check) |
+| BLOCKED | T1, T2, V3, V4, V7, V10: no Power Platform environment in the subscription's tenant yet |
+| NOT RUN / N/A | V6 (`userPassthrough`), V8 (path A only) |
+
+**Open questions (BUILD-SPEC 19), as answered for this demo:**
+
+- **Q1:** `gatewayAudience`.
+- **Q2:** path A, the companion's Developer APIM. Production would use Standard v2 or Premium v2.
+- **Q3:** decide when C1 is tested.
+- **Q4:** operators and FinOps only.
+- **Q5:** United States, eastus + westus.
+
+**Limitations:**
+
+- The enterprise policy can only be linked to a Power Platform environment in the **same
+  tenant** as its Azure subscription.
+- Linking it changes networking for every supported connector in that environment, so use a
+  dedicated one.
+- `scripts/40-grant-access.ps1` is a placeholder. BUILD-SPEC assigns it no milestone.
+- Data-plane steps need a runner inside the VNet. CI doesn't run them.
+
+**VERIFY items still open:**
+
+- How a Copilot Studio connector action exposes a 429 to the topic.
+- `AppEvents` property names once the agent sends events.
+- `pac` JSON field names.
+- The `aud` claim and delegated permission for `userPassthrough` (V6).
+- Standard v2 and Premium v2 details for paths B and C.
+- Delegated subnet sizing.
+
+Each one is marked `VERIFY` where it's used.
 
 ## License
 

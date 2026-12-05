@@ -24,6 +24,20 @@ FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 NOT_IN_VNET = "Run this from inside the VNet (jump box, VPN or ExpressRoute)"
 
 
+def owner_tag(env_name: str) -> str:
+    """The createdBy metadata 20-ensure-agent.py puts on agents it creates."""
+    return f"foundry-m365-method6b:{env_name}"
+
+
+def created_by_env(agent: Any, env_name: str) -> bool:
+    """True if the agent's latest version carries this environment's createdBy metadata
+    (GET /agents/{name}: versions.latest is an AgentVersionObject with metadata)."""
+    if not isinstance(agent, dict):
+        return False
+    latest = (agent.get("versions") or {}).get("latest") or {}
+    return (latest.get("metadata") or {}).get("createdBy") == owner_tag(env_name)
+
+
 class TokenError(RuntimeError):
     """No token could be acquired for the scope."""
 
