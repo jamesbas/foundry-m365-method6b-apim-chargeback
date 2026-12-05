@@ -59,3 +59,8 @@ param gatewayVnetPrefix = '10.253.0.0/24'
 param foundryVnetId = '<from discovery: FOUNDRY_VNET_ID>'
 param foundryDnsZoneIds = '<from discovery: FOUNDRY_DNS_ZONE_IDS>'
 param jumpboxVnetId = '<from discovery: JUMPBOX_VNET_ID>'
+
+param rbacApimAgentConsumer = false
+param rbacApimMetricsPublisher = false
+param rbacGroupAgentConsumer = false
+param rbacOperatorPrincipalIds = []

@@ -152,6 +152,18 @@ param foundryDnsZoneIds string = ''
 @description('Reused jump box VNet, from discovery. Paths B and C peer it with the gateway VNet for the smoke tests.')
 param jumpboxVnetId string = ''
 
+@description('From discovery: grant APIM\'s identity Foundry Agent Consumer (false when it already has it, or in userPassthrough mode).')
+param rbacApimAgentConsumer bool = false
+
+@description('From discovery: grant APIM\'s identity Monitoring Metrics Publisher on Application Insights (false when it already has it).')
+param rbacApimMetricsPublisher bool = false
+
+@description('From discovery: grant the test user group Foundry Agent Consumer (userPassthrough mode only).')
+param rbacGroupAgentConsumer bool = false
+
+@description('From discovery: operators that still need Log Analytics Reader on the workspace.')
+param rbacOperatorPrincipalIds array = []
+
 var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
 
 // Only on resources this repo creates; never on reused resources (BUILD-SPEC 4.3, 6.1).
@@ -267,6 +279,27 @@ module enterprisePolicy 'modules/pp-enterprise-policy.bicep' = if (deployEnterpr
   }
 }
 
+// Role assignments on reused scopes (BUILD-SPEC 7.9). Discovery leaves out grants that already exist.
+var apimPrincipalId = apimPath == 'C' ? (apimNew.?outputs.principalId ?? '') : (existingRefs.?outputs.apimPrincipalId ?? '')
+
+module rbac 'modules/rbac.bicep' = if (!empty(foundryAccountName) && !empty(foundryProjectName)) {
+  name: 'rbac-${resourceToken}'
+  scope: resourceGroup(reuseResourceGroupName)
+  params: {
+    assignmentDescription: 'foundry-m365-method6b:${environmentName}'
+    foundryAccountName: foundryAccountName
+    foundryProjectName: foundryProjectName
+    applicationInsightsName: empty(applicationInsightsId) ? '' : last(split(applicationInsightsId, '/'))
+    logAnalyticsWorkspaceName: empty(logAnalyticsWorkspaceId) ? '' : last(split(logAnalyticsWorkspaceId, '/'))
+    apimPrincipalId: apimPrincipalId
+    grantApimAgentConsumer: gatewayAuthMode == 'gatewayAudience' && rbacApimAgentConsumer
+    grantApimMetricsPublisher: rbacApimMetricsPublisher
+    grantGroupAgentConsumer: gatewayAuthMode == 'userPassthrough' && rbacGroupAgentConsumer
+    testUserGroupId: testUserGroupId
+    operatorPrincipalIds: rbacOperatorPrincipalIds
+  }
+}
+
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
 output APIM_PATH string = apimPath
@@ -303,5 +336,6 @@ var apimPrivateEndpointChildren = apimPath == 'B'
 output LEDGER_CHILDREN string = string(concat(
   ppNetwork.?outputs.ledgerChildren ?? [],
   gatewayNetwork.?outputs.ledgerChildren ?? [],
+  rbac.?outputs.ledgerChildren ?? [],
   apimPrivateEndpointChildren
 ))

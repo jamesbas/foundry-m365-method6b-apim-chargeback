@@ -96,6 +96,7 @@ $parameters = [ordered]@{
     ppVnet1Prefix = Get-Value $own 'PP_VNET1_PREFIX' '10.251.0.0/24'
     ppVnet2Prefix = Get-Value $own 'PP_VNET2_PREFIX' '10.252.0.0/24'
     gatewayVnetPrefix = Get-Value $own 'GATEWAY_VNET_PREFIX' '10.253.0.0/24'
+    gatewayAuthMode = Get-Value $own 'GATEWAY_AUTH_MODE' 'gatewayAudience'
     deployJumpbox = (Get-Value $own 'DEPLOY_JUMPBOX' 'false') -eq 'true'
 }
 
@@ -173,6 +174,16 @@ foreach ($s in Select-Type 'microsoft.apimanagement/service') {
     $apimSnapshots[$s['id'].ToLowerInvariant()] = $snapshot
 }
 
+Write-Step 'Role assignments on the Foundry projects, Application Insights and workspaces (BUILD-SPEC 7.9)'
+$roleAssignments = @{}
+$rbacScopes = @(Select-Type 'microsoft.cognitiveservices/accounts/projects') + @(Select-Type 'microsoft.insights/components') + @(Select-Type 'microsoft.operationalinsights/workspaces')
+foreach ($r in $rbacScopes) {
+    $list = Get-AzJson @('role', 'assignment', 'list', '--scope', $r['id'], '--include-inherited', '--subscription', $subscriptionId)
+    $roleAssignments[$r['id'].ToLowerInvariant()] = @(@($list) | Where-Object { $_ } | ForEach-Object {
+            @{ id = $_['id']; scope = $_['scope']; principalId = $_['principalId']; roleDefinitionId = $_['roleDefinitionId']; description = [string]$_['description'] }
+        })
+}
+
 Write-Step 'Entra: test user group and app registrations'
 $groups = @{}
 foreach ($g in @((Get-Value $own 'TEST_USER_GROUP_ID'), (Get-Value $companion 'TEST_USER_GROUP_ID')) | Where-Object { $_ } | Sort-Object -Unique) {
@@ -217,6 +228,7 @@ $facts = [ordered]@{
     workspaceTables         = $workspaceTables
     workspaceFunctions      = $workspaceFunctions
     apimSnapshots           = $apimSnapshots
+    roleAssignments         = $roleAssignments
     groups                  = $groups
     entraApps               = $entraApps
     agents                  = $agents

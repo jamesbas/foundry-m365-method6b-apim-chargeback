@@ -37,6 +37,9 @@ GUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b"
 ALLOWED_GUIDS = {
     "00000000-0000-0000-0000-000000000000": "all-zero placeholder",
     "eed3b665-ab3a-47b6-8f48-c9382fb1dad6": "Foundry Agent Consumer role definition ID (BUILD-SPEC 3)",
+    "3913510d-42f4-4e42-8a64-420c390055eb": "Monitoring Metrics Publisher role definition ID (built-in)",
+    "73c42c96-874c-492b-b04d-ab87d138a893": "Log Analytics Reader role definition ID (built-in)",
+    "04b07795-8ddb-461a-bbee-02f9e1bf7b46": "Azure CLI public client app ID (first-party)",
 }
 # Values shorter than this are too generic to block by substring.
 MIN_DENY_LEN = 6

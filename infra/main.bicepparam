@@ -70,3 +70,10 @@ param gatewayVnetPrefix = readEnvironmentVariable('GATEWAY_VNET_PREFIX', '10.253
 param foundryVnetId = readEnvironmentVariable('FOUNDRY_VNET_ID', '')
 param foundryDnsZoneIds = readEnvironmentVariable('FOUNDRY_DNS_ZONE_IDS', '')
 param jumpboxVnetId = readEnvironmentVariable('JUMPBOX_VNET_ID', '')
+
+// Role assignments (BUILD-SPEC 7.9). Discovery writes RBAC_* = create | exists | notNeeded, and the
+// operators that still need Log Analytics Reader; grants that already exist are never redeclared.
+param rbacApimAgentConsumer = readEnvironmentVariable('RBAC_APIM_AGENT_CONSUMER', 'notNeeded') == 'create'
+param rbacApimMetricsPublisher = readEnvironmentVariable('RBAC_APIM_METRICS_PUBLISHER', 'notNeeded') == 'create'
+param rbacGroupAgentConsumer = readEnvironmentVariable('RBAC_GROUP_AGENT_CONSUMER', 'notNeeded') == 'create'
+param rbacOperatorPrincipalIds = json(readEnvironmentVariable('RBAC_OPERATOR_READER_IDS', '[]'))

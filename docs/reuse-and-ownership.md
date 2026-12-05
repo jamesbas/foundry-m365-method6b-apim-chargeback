@@ -82,6 +82,15 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 | `powerPlatformPolicyLink` | `scripts/15-enterprise-policy.ps1 -Link`; removed by `-Unlink` | Enterprise policy (the link lives in Power Platform) |
 | `apimPrivateEndpoint` | `azd provision`, path B | Reused APIM (the private endpoint itself is created here and tagged) |
 | `settingChange` (`publicNetworkAccess`, with `before` and `after`) | `scripts/10-apim-private.ps1`, path B, recorded before the change | Reused APIM |
+| `roleAssignment` (with `role`) | `azd provision` (postprovision hook), from `modules/rbac.bicep` | Reused Foundry project, Application Insights or workspace |
+| `entraApplication` (with `displayName`, `appId`) | `scripts/05-entra-apps.ps1` | The tenant. Entra objects can't carry the `azd-env-name` tag, so the ledger (and the app tag `foundry-m365-method6b:<env>`) is how teardown finds them |
+| `entraAppRoleAssignment` | `scripts/05-entra-apps.ps1` | The assigned principal (the test user group, which is not owned, or an operator) |
+
+Role assignments that already exist are never redeclared: ARM rejects a second assignment of the
+same role to the same principal at the same scope. Discovery reads the assignments at each
+target scope (including inherited ones) and writes `RBAC_*` values: `create`, `exists` (granted
+by someone else, usually the companion, and left alone) or `notNeeded`. Assignments this repo
+made carry the description `foundry-m365-method6b:<env>`, so later runs keep managing them.
 
 ### Changes to reused resources beyond BUILD-SPEC 4.4 (operator decision)
 

@@ -36,6 +36,8 @@ VM = f"{RG}/providers/Microsoft.Compute/virtualMachines/vm-jump"
 NIC = f"{NET}/networkInterfaces/nic-jump"
 APIM_ZONE = f"{NET}/privateDnsZones/apim1.azure-api.net"
 APIM_IP = "10.250.0.4"
+APIM_MI = "apim-mi-object-id"
+COMPANION_DESC = "foundry-m365-demo:companion"
 GROUP = "group-object-id"
 ZONES = (
     "privatelink.services.ai.azure.com",
@@ -95,6 +97,7 @@ def apim_resource(
         "microsoft.apimanagement/service",
         "eastus2",
         sku={"name": sku},
+        identity={"type": "SystemAssigned", "principalId": APIM_MI},
         properties={
             "virtualNetworkType": vnet_type,
             "publicNetworkAccess": "Enabled",
@@ -103,6 +106,18 @@ def apim_resource(
             "virtualNetworkConfiguration": network,
         },
     )
+
+
+def assignment(
+    scope: str, principal: str, role: str, description: str
+) -> dict[str, Any]:
+    return {
+        "id": f"{scope}/providers/Microsoft.Authorization/roleAssignments/{principal}-{role[:8]}",
+        "scope": scope,
+        "principalId": principal,
+        "roleDefinitionId": f"/subscriptions/x/providers/Microsoft.Authorization/roleDefinitions/{role}",
+        "description": description,
+    }
 
 
 def table_facts(columns_override: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -273,6 +288,24 @@ def facts() -> dict[str, Any]:
             ]
         },
         "dnsZoneARecords": {APIM_ZONE.lower(): [{"name": "@", "ips": [APIM_IP]}]},
+        "roleAssignments": {
+            APPI.lower(): [
+                assignment(
+                    APPI,
+                    APIM_MI,
+                    "3913510d-42f4-4e42-8a64-420c390055eb",
+                    COMPANION_DESC,
+                )
+            ],
+            WORKSPACE.lower(): [
+                assignment(
+                    WORKSPACE,
+                    "op-1",
+                    "73c42c96-874c-492b-b04d-ab87d138a893",
+                    COMPANION_DESC,
+                )
+            ],
+        },
         "workspaceTables": table_facts(),
         "workspaceFunctions": {WORKSPACE.lower(): ["fn_Chargeback", "fn_FoundrySpans"]},
         "apimSnapshots": {
@@ -618,3 +651,55 @@ def test_rerun_after_m2_keeps_this_environments_network_as_created(
         )
     assert result.azd_values["REUSE_PP_NETWORK"] == "false"
     assert result.azd_values["REUSE_ENTERPRISE_POLICY"] == "false"
+
+
+def test_rbac_skips_grants_that_already_exist(facts: dict[str, Any]) -> None:
+    facts["overrides"] = {"OPERATOR_PRINCIPAL_IDS": '["op-1", "op-2"]'}
+
+    result = Discovery(facts).run()
+    got = {
+        d.key: (d.decision, d.source)
+        for d in result.decisions
+        if d.key.startswith("rbac:")
+    }
+    assert got == {
+        "rbac:apimAgentConsumer": ("create", "new"),
+        # The companion already gave APIM's identity this role: never redeclare it.
+        "rbac:apimMetricsPublisher": ("reuse", "resourceGraph"),
+        "rbac:operatorReaders": ("create", "new"),
+    }
+    values = result.azd_values
+    assert values["RBAC_APIM_AGENT_CONSUMER"] == "create"
+    assert values["RBAC_APIM_METRICS_PUBLISHER"] == "exists"
+    assert json.loads(values["RBAC_OPERATOR_READER_IDS"]) == ["op-2"]
+    assert values["APIM_PRINCIPAL_ID"] == APIM_MI
+
+
+def test_rbac_keeps_managing_this_environments_grants(facts: dict[str, Any]) -> None:
+    ours = assignment(
+        PROJECT,
+        APIM_MI,
+        "eed3b665-ab3a-47b6-8f48-c9382fb1dad6",
+        "foundry-m365-method6b:env6b",
+    )
+    inherited = assignment(RG, APIM_MI, "eed3b665-ab3a-47b6-8f48-c9382fb1dad6", "")
+    facts["roleAssignments"][PROJECT.lower()] = [ours]
+
+    row = Discovery(facts).run().get("rbac:apimAgentConsumer")
+    assert row is not None and (row.decision, row.source) == (
+        "create",
+        "thisEnvironment",
+    )
+
+    # A grant inherited from the resource group already covers the project.
+    facts["roleAssignments"][PROJECT.lower()] = [inherited]
+    row = Discovery(facts).run().get("rbac:apimAgentConsumer")
+    assert row is not None and row.decision == "reuse" and "inherited" in row.detail
+
+
+def test_rbac_user_passthrough_grants_the_group_not_apim(facts: dict[str, Any]) -> None:
+    facts["parameters"]["gatewayAuthMode"] = "userPassthrough"
+
+    values = Discovery(facts).run().azd_values
+    assert values["RBAC_GROUP_AGENT_CONSUMER"] == "create"
+    assert "RBAC_APIM_AGENT_CONSUMER" not in values

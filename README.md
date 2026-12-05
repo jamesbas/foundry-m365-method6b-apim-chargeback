@@ -9,7 +9,7 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** milestone M3 (private APIM). The Power Platform network is provisioned; the policy link is pending. The full README follows
+> **Status:** milestone M4 (identity and RBAC). The Power Platform network is provisioned; the policy link is pending. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
@@ -28,6 +28,8 @@ Azure resources the companion created, reuses them, and creates only what's miss
    regions, peerings with the gateway VNet, APIM DNS zone links and the enterprise policy.
 5. A Power Platform admin links the policy: `./scripts/15-enterprise-policy.ps1 -Link` (expect up
    to 30 minutes of connection instability in that environment), then runs `-Diagnose`.
+6. `./scripts/05-entra-apps.ps1` (Entra apps), then rerun `01-discover.ps1` and `azd provision`
+   for the role assignments ([runbook section 4](docs/demo-runbook.md)).
 
 ## What's automated vs manual (so far)
 
@@ -41,6 +43,8 @@ Azure resources the companion created, reuses them, and creates only what's miss
 | Subnet diagnostics from both delegated subnets | Yes (script 15 `-Diagnose`) | | After the link |
 | Make APIM private (paths B, C) | Yes (`azd provision`, script 10) | Typed confirmation after the consumer check | Path A: already private, nothing to do |
 | Gateway smoke tests S1, S2 | Yes (script 25) | | S1 on the jump box, S2 outside the VNet |
+| Entra apps (gateway, connector) and app assignments | Yes (script 05) | Admin consent on the connector app; the connector secret (M6) | Anywhere. Needs Application Administrator or similar |
+| Role assignments | Yes (`azd provision`, `modules/rbac.bicep`) | | Only the ones discovery finds missing |
 
 ## License
 

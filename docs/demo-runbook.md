@@ -108,3 +108,58 @@ and C). Pass: the host resolves only to that private address.
 
 **S1 from the delegated subnets** needs the enterprise policy linked:
 `./scripts/15-enterprise-policy.ps1 -Diagnose` (section 2).
+
+## 4. Identity and RBAC (BUILD-SPEC 7.7, 7.9) (anywhere)
+
+`GATEWAY_AUTH_MODE` is `gatewayAudience` (default) or `userPassthrough`. Add the operators who
+run smoke tests and read chargeback data, then create the Entra apps:
+
+```powershell
+azd env set OPERATOR_PRINCIPAL_IDS '["<operator object ID>"]'
+./scripts/05-entra-apps.ps1 -WhatIf
+./scripts/05-entra-apps.ps1
+```
+
+The script needs an Entra role that can create apps and app role assignments (for example
+Application Administrator). It creates or updates:
+
+- `<prefix>-6b-gateway`: Application ID URI `api://<appId>`, v2 access tokens, scope
+  `Agent.Invoke`, **assignment required**, with the test user group and the operators assigned.
+  Azure CLI is preauthorized for `Agent.Invoke`, so assigned operators can get a token for smoke
+  tests. Assigning a group needs Microsoft Entra ID P1 or P2; without it the script warns and
+  you assign test users individually.
+- `<prefix>-6b-connector`: a delegated permission to `Agent.Invoke`, and the connector's redirect
+  URI once `CONNECTOR_REDIRECT_URI` is set (after M6). No secret.
+
+It writes `ENTRA_GATEWAY_APP_ID`, `ENTRA_GATEWAY_AUDIENCE` (the app ID: v2 access tokens carry it in
+`aud`, not the `api://` URI), `ENTRA_GATEWAY_SCOPE`, `ENTRA_CONNECTOR_APP_ID` and `AZURE_TENANT_ID` to azd, and records the apps and assignments in the
+ledger.
+
+**Manual (a tenant admin):** grant admin consent on the connector app (Entra admin center > App
+registrations > `<prefix>-6b-connector` > API permissions > Grant admin consent). The client
+secret is created in M6 and pasted only into the custom connector.
+
+Then rerun discovery and provision (with the operator's go-ahead). `modules/rbac.bicep` grants
+only what's missing:
+
+```powershell
+./scripts/01-discover.ps1 -SkipAgents
+azd provision
+```
+
+| Principal | Role | Scope | When |
+|---|---|---|---|
+| APIM's managed identity | Foundry Agent Consumer | Foundry project | `gatewayAudience` |
+| APIM's managed identity | Monitoring Metrics Publisher | Application Insights | Always (skipped if the companion granted it) |
+| Test user group | Foundry Agent Consumer | Foundry project | `userPassthrough` (skipped if the companion granted it) |
+| `OPERATOR_PRINCIPAL_IDS` | Log Analytics Reader | Workspace | Always (skipped if already granted) |
+
+**Check (done when for M4):**
+
+```powershell
+az account get-access-token --scope "$(azd env get-value ENTRA_GATEWAY_SCOPE)" --query expiresOn -o tsv
+az role assignment list --assignee "$(azd env get-value APIM_PRINCIPAL_ID)" --scope "$(azd env get-value FOUNDRY_PROJECT_ID)" --query "[].roleDefinitionName" -o tsv
+```
+
+Pass: a token is returned (an operator who isn't assigned gets AADSTS50105) and the role list
+includes Foundry Agent Consumer.

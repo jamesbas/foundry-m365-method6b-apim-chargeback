@@ -47,6 +47,11 @@ APIM_PE_SKUS = frozenset(
 )
 APIM_V2_SKUS = frozenset({"basicv2", "standardv2", "premiumv2"})
 APIM_PRIVATE_DNS_ZONE = "privatelink.azure-api.net"
+# Role definition IDs (BUILD-SPEC 7.9): Foundry Agent Consumer from BUILD-SPEC section 3; the others
+# from `az role definition list --name '<role>'`.
+ROLE_FOUNDRY_AGENT_CONSUMER = "eed3b665-ab3a-47b6-8f48-c9382fb1dad6"
+ROLE_MONITORING_METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
+ROLE_LOG_ANALYTICS_READER = "73c42c96-874c-492b-b04d-ab87d138a893"
 REFERENCE_TABLES_FILE = Path(__file__).with_name("reference_tables.json")
 
 T_ACCOUNT = "microsoft.cognitiveservices/accounts"
@@ -217,7 +222,9 @@ class Discovery:
         self.jumpbox_vnet: Json | None = None
         self.workspace: Json | None = None
         self.workspace_create = False
+        self.appinsights_res: Json | None = None
         self.environment_name = str(facts.get("environmentName", ""))
+        self.assignment_description = f"foundry-m365-method6b:{self.environment_name}"
         self.apim_res: Json | None = None
         self.gateway_vnet_id = ""
         self.pp_subnets: list[tuple[Json, Json]] = []
@@ -1096,6 +1103,7 @@ class Discovery:
                 create.azd,
             )
             return
+        self.appinsights_res = res
         self.reuse(
             key,
             label,
@@ -1215,6 +1223,7 @@ class Discovery:
             "APIM_NAME": short_name(res),
             "APIM_ID": str(res["id"]),
             "APIM_GATEWAY_HOST": gateway_url.removeprefix("https://").rstrip("/"),
+            "APIM_PRINCIPAL_ID": str(get(res, "identity.principalId", "")),
         }
         if path == "A":
             self.gateway_vnet_id = id_parent(
@@ -1487,6 +1496,163 @@ class Discovery:
                 group_id,
                 owner="not owned",
                 azd={"REUSE_TEST_USER_GROUP": "true", "TEST_USER_GROUP_ID": group_id},
+            )
+        )
+
+    # ---------------------------------------------------------------- RBAC (BUILD-SPEC 7.9)
+    def existing_assignment(
+        self, scope: str, principal_id: str, role_id: str
+    ) -> Json | None:
+        """An assignment of role_id to principal_id at scope or inherited from above it."""
+        for a in (self.facts.get("roleAssignments") or {}).get(scope.lower(), []):
+            at = str(a.get("scope", "")).lower()
+            if (
+                same(a.get("principalId"), principal_id)
+                and str(a.get("roleDefinitionId", "")).lower().endswith(role_id)
+                and (scope.lower() == at or scope.lower().startswith(at + "/"))
+            ):
+                return dict(a)
+        return None
+
+    def grant(
+        self,
+        key: str,
+        label: str,
+        scope: str,
+        principal_id: str,
+        role_id: str,
+        azd_key: str,
+    ) -> None:
+        """One role assignment: create it, keep managing ours, or skip one that exists already."""
+        if not principal_id:
+            # Path C: the APIM and its identity are created in the same provision.
+            self.add(
+                Decision(
+                    key,
+                    label,
+                    "create",
+                    "new",
+                    detail="The principal is created by azd provision.",
+                    owner="this repo",
+                    azd={azd_key: "create"},
+                )
+            )
+            return
+        found = self.existing_assignment(scope, principal_id, role_id)
+        if found is None:
+            self.add(
+                Decision(
+                    key,
+                    label,
+                    "create",
+                    "new",
+                    detail="modules/rbac.bicep (M4).",
+                    owner="this repo",
+                    azd={azd_key: "create"},
+                )
+            )
+        elif same(found.get("description"), self.assignment_description):
+            self.add(
+                Decision(
+                    key,
+                    label,
+                    "create",
+                    "thisEnvironment",
+                    str(found.get("id", "")),
+                    owner="this repo",
+                    detail="Created by this environment; azd provision keeps managing it.",
+                    azd={azd_key: "create"},
+                )
+            )
+        else:
+            where = (
+                "here"
+                if same(found.get("scope"), scope)
+                else f"inherited from {str(found.get('scope', '')).split('/')[-1]}"
+            )
+            self.add(
+                Decision(
+                    key,
+                    label,
+                    "reuse",
+                    "resourceGraph",
+                    str(found.get("id", "")),
+                    owner="not owned",
+                    detail=f"Already granted ({where}); not redeclared.",
+                    azd={azd_key: "exists"},
+                )
+            )
+
+    def rbac(self) -> None:
+        mode = str(self.params.get("gatewayAuthMode", "gatewayAudience"))
+        project_id = str(self.project["id"]) if self.project else ""
+        apim_principal = (
+            str(get(self.apim_res, "identity.principalId", "")) if self.apim_res else ""
+        )
+        if self.project is not None and mode == "gatewayAudience":
+            self.grant(
+                "rbac:apimAgentConsumer",
+                "Role: APIM identity -> Foundry Agent Consumer (project)",
+                project_id,
+                apim_principal,
+                ROLE_FOUNDRY_AGENT_CONSUMER,
+                "RBAC_APIM_AGENT_CONSUMER",
+            )
+        if self.appinsights_res is not None and (
+            self.apim_res is not None or self.apim_path == "C"
+        ):
+            self.grant(
+                "rbac:apimMetricsPublisher",
+                "Role: APIM identity -> Monitoring Metrics Publisher (App Insights)",
+                str(self.appinsights_res["id"]),
+                apim_principal,
+                ROLE_MONITORING_METRICS_PUBLISHER,
+                "RBAC_APIM_METRICS_PUBLISHER",
+            )
+        group = (
+            self.own_values.get("TEST_USER_GROUP_ID")
+            or self.companion.get("TEST_USER_GROUP_ID")
+            or ""
+        )
+        if self.project is not None and mode == "userPassthrough" and group:
+            self.grant(
+                "rbac:groupAgentConsumer",
+                "Role: test user group -> Foundry Agent Consumer (project)",
+                project_id,
+                group,
+                ROLE_FOUNDRY_AGENT_CONSUMER,
+                "RBAC_GROUP_AGENT_CONSUMER",
+            )
+        if self.workspace is None:
+            return
+        operators = parse_id_list(self.own_values.get("OPERATOR_PRINCIPAL_IDS", "[]"))
+        workspace_id = str(self.workspace["id"])
+        needed = [
+            o
+            for o in operators
+            if (
+                a := self.existing_assignment(
+                    workspace_id, o, ROLE_LOG_ANALYTICS_READER
+                )
+            )
+            is None
+            or same(a.get("description"), self.assignment_description)
+        ]
+        detail = f"{len(operators)} operator(s); {len(operators) - len(needed)} already granted elsewhere."
+        self.add(
+            Decision(
+                "rbac:operatorReaders",
+                "Role: operators -> Log Analytics Reader (workspace)",
+                "create" if needed else ("reuse" if operators else "none"),
+                "new" if needed else "resourceGraph",
+                workspace_id if operators else "",
+                detail=detail,
+                owner="this repo" if needed else "not owned",
+                azd={
+                    "RBAC_OPERATOR_READER_IDS": json.dumps(
+                        needed, separators=(",", ":")
+                    )
+                },
             )
         )
 
@@ -1783,6 +1949,7 @@ class Discovery:
             self.reference_tables,
             self.companion_kql,
             self.test_user_group,
+            self.rbac,
             self.pp_network,
             self.enterprise_policy,
             self.vnet_peerings,
@@ -1791,6 +1958,15 @@ class Discovery:
         ):
             row()
         return Result(self.decisions, self.apim_path)
+
+
+def parse_id_list(value: str) -> list[str]:
+    """OPERATOR_PRINCIPAL_IDS: a JSON array of object IDs (or a comma list)."""
+    try:
+        parsed = json.loads(value or "[]")
+    except json.JSONDecodeError:
+        return [v.strip() for v in value.split(",") if v.strip()]
+    return [str(p) for p in parsed] if isinstance(parsed, list) else []
 
 
 def parse_deployment_names(value: str) -> list[str]:
