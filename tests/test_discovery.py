@@ -34,6 +34,8 @@ APIM = f"{RG}/providers/Microsoft.ApiManagement/service/apim1"
 PE = f"{NET}/privateEndpoints/acct1-pe"
 VM = f"{RG}/providers/Microsoft.Compute/virtualMachines/vm-jump"
 NIC = f"{NET}/networkInterfaces/nic-jump"
+APIM_ZONE = f"{NET}/privateDnsZones/apim1.azure-api.net"
+APIM_IP = "10.250.0.4"
 GROUP = "group-object-id"
 ZONES = (
     "privatelink.services.ai.azure.com",
@@ -97,6 +99,7 @@ def apim_resource(
             "virtualNetworkType": vnet_type,
             "publicNetworkAccess": "Enabled",
             "gatewayUrl": "https://apim1.azure-api.net",
+            "privateIPAddresses": [APIM_IP],
             "virtualNetworkConfiguration": network,
         },
     )
@@ -208,6 +211,7 @@ def facts() -> dict[str, Any]:
                 "global",
             )
         )
+    resources.append(res(APIM_ZONE, "microsoft.network/privatednszones", "global"))
     return {
         "schemaVersion": 1,
         "environmentName": "env6b",
@@ -267,6 +271,7 @@ def facts() -> dict[str, Any]:
                 {"zoneId": f"{NET}/privateDnsZones/{z}", "recordSets": 1} for z in ZONES
             ]
         },
+        "dnsZoneARecords": {APIM_ZONE.lower(): [{"name": "@", "ips": [APIM_IP]}]},
         "workspaceTables": table_facts(),
         "workspaceFunctions": {WORKSPACE.lower(): ["fn_Chargeback", "fn_FoundrySpans"]},
         "apimSnapshots": {
@@ -307,6 +312,8 @@ def test_companion_estate_is_reused_with_path_a(facts: dict[str, Any]) -> None:
         "appInsights",
         "privateLinkScope",
         "apim",
+        "gatewayVnet",
+        "apimDnsZone",
         "table:ModelPricing_CL",
         "companionKql",
         "testUserGroup",
@@ -325,6 +332,8 @@ def test_companion_estate_is_reused_with_path_a(facts: dict[str, Any]) -> None:
     values = result.azd_values
     assert values["APIM_PATH"] == "A"
     assert values["GATEWAY_VNET_ID"] == JUMP_VNET
+    assert values["APIM_PRIVATE_IP"] == APIM_IP
+    assert values["APIM_DNS_ZONE_ID"] == APIM_ZONE
     assert values["APIM_GATEWAY_HOST"] == "apim1.azure-api.net"
     assert (
         values["FOUNDRY_PROJECT_ENDPOINT"]
@@ -503,3 +512,65 @@ def test_cli_writes_nothing_when_discovery_stops(
     )
     assert not ledger.exists()
     assert json.loads(result.read_text(encoding="utf-8"))["azdValues"] == {}
+
+
+def test_path_a_without_an_apim_zone_record_stops(facts: dict[str, Any]) -> None:
+    facts["dnsZoneARecords"] = {APIM_ZONE.lower(): [{"name": "@", "ips": ["10.9.9.9"]}]}
+
+    zone = Discovery(facts).run().get("apimDnsZone")
+    assert zone is not None and zone.decision == "stop"
+    assert APIM_IP in zone.detail
+
+
+def test_rerun_after_m2_keeps_this_environments_network_as_created(
+    facts: dict[str, Any],
+) -> None:
+    """After azd provision: the delegated VNets peer with the gateway VNet and carry our tag."""
+    own_tags = {"azd-env-name": "env6b", "demo": "foundry-m365-method6b"}
+    delegation = {
+        "properties": {"serviceName": "Microsoft.PowerPlatform/enterprisePolicies"}
+    }
+    pp_vnets = []
+    for i, (region, prefix) in enumerate(
+        (("eastus", "10.251.0.0/24"), ("westus", "10.252.0.0/24")), 1
+    ):
+        vnet_id = f"{NET}/virtualNetworks/vnet-pp{i}"
+        subnet = {
+            "id": f"{vnet_id}/subnets/snet-powerplatform",
+            "name": "snet-powerplatform",
+            "properties": {"delegations": [delegation]},
+        }
+        pp = vnet(vnet_id, region, prefix, JUMP_VNET, [subnet])
+        pp["tags"] = own_tags
+        pp_vnets.append(pp)
+        facts["subscriptionVnets"].append(
+            {
+                "id": vnet_id,
+                "name": f"vnet-pp{i}",
+                "addressPrefixes": [prefix],
+                "peerings": [peering("p", JUMP_VNET)],
+            }
+        )
+    policy = res(
+        f"{RG}/providers/Microsoft.PowerPlatform/enterprisePolicies/ep1",
+        "microsoft.powerplatform/enterprisepolicies",
+        "unitedstates",
+        kind="NetworkInjection",
+    )
+    policy["tags"] = own_tags
+    facts["resources"] += [*pp_vnets, policy]
+
+    result = Discovery(facts).run()
+    assert not result.stopped, [
+        (d.key, d.detail) for d in result.decisions if d.decision == "stop"
+    ]
+    for key in ("ppNetwork", "enterprisePolicy"):
+        row = result.get(key)
+        assert row is not None
+        assert (row.decision, row.source, row.owner) == (
+            "create",
+            "thisEnvironment",
+            "this repo",
+        )
+    assert result.azd_values["REUSE_PP_NETWORK"] == "false"
+    assert result.azd_values["REUSE_ENTERPRISE_POLICY"] == "false"

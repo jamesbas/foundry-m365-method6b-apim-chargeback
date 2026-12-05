@@ -65,16 +65,27 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 ```
 
 - `decision` is `reused`, `create`, `skip`, `manual` or `none`. `source` is `override`,
-  `companion`, `resourceGraph`, `dataPlane`, `previousRun`, `entra` or `new`.
+  `companion`, `resourceGraph`, `dataPlane`, `previousRun`, `entra`, `thisEnvironment` or `new`.
 - `before` is the snapshot of every property this repo may change on a reused resource: APIM
   public network access, APIs, private endpoint connections, loggers and diagnostics; DNS zone
   VNet links; VNet peerings; `fn6b_*` functions in the workspace. It's taken on the first run
   and **never overwritten**, so teardown can compare against the state before this repo touched
   anything.
 - `children` holds everything later milestones add to a reused parent. Discovery keeps these
-  entries untouched. Each entry has at least `parentResourceId`, `childId` and `type`, for
-  example a VNet peering, a DNS zone link, an APIM API or a role assignment. A reused resource
-  with children shows as `changed` in the reuse table.
+  entries untouched. Each entry has at least `parentResourceId`, `childId`, `type` and `source`
+  (what added it). A reused resource with children shows as `changed` in the reuse table.
+
+| Child type | Added by | Parent |
+|---|---|---|
+| `vnetPeering` | `azd provision` (postprovision hook) | Gateway VNet (path A: the companion's jump box VNet) |
+| `privateDnsZoneLink` | `azd provision` (postprovision hook) | APIM private DNS zone (path A) |
+| `powerPlatformPolicyLink` | `scripts/15-enterprise-policy.ps1 -Link`; removed by `-Unlink` | Enterprise policy (the link lives in Power Platform) |
+
+`azd provision` won't start until discovery has written the ledger (preprovision hook).
+
+Resources this environment created carry its `azd-env-name` tag. On a rerun, discovery reports
+them as `create` with source `thisEnvironment` (so `azd provision` keeps managing them) and
+leaves them out of the address overlap check; it never reuses them as someone else's.
 
 ## Who owns what
 

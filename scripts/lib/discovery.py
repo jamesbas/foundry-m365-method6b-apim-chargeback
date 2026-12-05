@@ -214,11 +214,35 @@ class Discovery:
         self.jumpbox_vnet: Json | None = None
         self.workspace: Json | None = None
         self.workspace_create = False
+        self.environment_name = str(facts.get("environmentName", ""))
+        self.apim_res: Json | None = None
         self.gateway_vnet_id = ""
         self.pp_subnets: list[tuple[Json, Json]] = []
         self.pp_create = False
 
     # ---------------------------------------------------------------- helpers
+    def owned(self, resource: Json) -> bool:
+        """Created by this azd environment (tagged azd-env-name = this environment)."""
+        return same(get(resource, "tags.azd-env-name"), self.environment_name)
+
+    def managed(
+        self, key: str, label: str, resources: list[Json], azd: dict[str, str]
+    ) -> None:
+        """A resource this environment created on an earlier provision: Bicep keeps managing it."""
+        self.add(
+            Decision(
+                key,
+                label,
+                "create",
+                "thisEnvironment",
+                str(resources[0]["id"]),
+                ", ".join(short_name(r) for r in resources),
+                "Created by this environment; azd provision keeps managing it.",
+                "this repo",
+                azd,
+            )
+        )
+
     def of_type(
         self, rtype: str, where: Callable[[Json], bool] | None = None
     ) -> list[Json]:
@@ -1184,11 +1208,98 @@ class Discovery:
                 )
             )
             azd["GATEWAY_VNET_ID"] = self.gateway_vnet_id
+            private_ips = get(res, "properties.privateIPAddresses", [])
+            azd["APIM_PRIVATE_IP"] = str(private_ips[0]) if private_ips else ""
         detail = {
             "A": "Path A: internal VNet mode, reused as is.",
             "B": "Path B: add an inbound private endpoint, then 10-apim-private.ps1 (consumer check).",
         }[path]
+        self.apim_res = res
         self.reuse(key, label, res, source, azd, detail=detail, before=before)
+        if path == "A":
+            self.gateway_vnet()
+            self.apim_dns_zone()
+
+    def gateway_vnet(self) -> None:
+        """Path A: the VNet of the internal-mode APIM, which the delegated VNets peer with (7.2)."""
+        key, label = "gatewayVnet", "Gateway VNet (APIM)"
+        vnet = self.by_id(self.gateway_vnet_id)
+        if vnet is None:
+            self.stop(key, label, "The internal-mode APIM's VNet isn't in scope.")
+            return
+        self.reuse(
+            key,
+            label,
+            vnet,
+            "resourceGraph",
+            {"REUSE_GATEWAY_VNET": "true"},
+            detail="The delegated VNets peer with it (M2).",
+            before={"peerings": self.peering_names(vnet)},
+        )
+
+    def apim_dns_zone(self) -> None:
+        """Path A: the private DNS zone named after the gateway host, linked to the delegated VNets (7.2)."""
+        key, label = "apimDnsZone", "APIM private DNS zone"
+        assert self.apim_res is not None
+        host = (
+            str(get(self.apim_res, "properties.gatewayUrl", ""))
+            .removeprefix("https://")
+            .rstrip("/")
+        )
+        override = self.overrides.get("APIM_DNS_ZONE_ID")
+        zones = self.of_type(
+            T_DNS_ZONE,
+            lambda r: (
+                same(r.get("id"), override) if override else same(r.get("name"), host)
+            ),
+        )
+        source = "override" if override else "resourceGraph"
+        if len(zones) != 1:
+            found = "no" if not zones else f"{len(zones)}"
+            self.stop(
+                key,
+                label,
+                f"Found {found} private DNS zone(s) named {host}. The delegated VNets need exactly one to "
+                "resolve the internal-mode gateway; set APIM_DNS_ZONE_ID to choose it.",
+                source,
+            )
+            return
+        zone = zones[0]
+        private_ips = {
+            str(ip) for ip in get(self.apim_res, "properties.privateIPAddresses", [])
+        }
+        records = (self.facts.get("dnsZoneARecords") or {}).get(
+            str(zone["id"]).lower(), []
+        )
+        apex = next((r for r in records if r.get("name") == "@"), None)
+        if apex is None or not private_ips & {str(ip) for ip in apex.get("ips") or []}:
+            self.stop(
+                key,
+                label,
+                f"{host} has no '@' A record for the APIM private IP ({', '.join(sorted(private_ips)) or 'none'}).",
+                source,
+            )
+            return
+        links = sorted(
+            short_name(r)
+            for r in self.of_type(
+                T_DNS_LINK,
+                lambda r: (
+                    str(r.get("id", ""))
+                    .lower()
+                    .startswith(str(zone["id"]).lower() + "/")
+                ),
+            )
+        )
+        self.reuse(
+            key,
+            label,
+            zone,
+            source,
+            {"APIM_DNS_ZONE_ID": str(zone["id"])},
+            detail="Linked to the delegated VNets (M2).",
+            before={"virtualNetworkLinks": links},
+        )
 
     def reference_tables(self) -> None:
         expected = load_reference_tables()
@@ -1333,7 +1444,10 @@ class Discovery:
             str(self.params.get("ppRegion2", "")).lower(),
         )
         delegated: list[tuple[Json, Json]] = []
+        owned_vnet_ids: set[str] = set()
         for vnet in self.of_type(T_VNET):
+            if self.owned(vnet):
+                owned_vnet_ids.add(str(vnet["id"]).lower())
             for subnet in get(vnet, "properties.subnets", []):
                 services = [
                     get(d, "properties.serviceName")
@@ -1341,6 +1455,14 @@ class Discovery:
                 ]
                 if any(same(s, PP_DELEGATION) for s in services):
                     delegated.append((vnet, subnet))
+        mine = [v for v, _ in delegated if str(v["id"]).lower() in owned_vnet_ids]
+        delegated = [
+            (v, s) for v, s in delegated if str(v["id"]).lower() not in owned_vnet_ids
+        ]
+        if mine:
+            # Created by an earlier provision of this environment. Never reuse it as someone else's,
+            # and leave it out of the overlap check: its ranges are this environment's own.
+            delegated = []
         by_region: dict[str, list[tuple[Json, Json]]] = {}
         for vnet, subnet in delegated:
             by_region.setdefault(str(vnet.get("location", "")).lower(), []).append(
@@ -1361,7 +1483,7 @@ class Discovery:
                 "More than one delegated subnet in a region. Set PP_VNET1_ID/PP_VNET2_ID after M2, or remove the extras.",
             )
             return
-        reused_ids = {str(v["id"]).lower() for v, _ in delegated}
+        reused_ids = {str(v["id"]).lower() for v, _ in delegated} | owned_vnet_ids
         existing = self.address_spaces(exclude=reused_ids)
         if delegated:
             proposed = {
@@ -1380,6 +1502,9 @@ class Discovery:
             return
         if not delegated:
             self.pp_create = True
+            if mine:
+                self.managed(key, label, mine, {"REUSE_PP_NETWORK": "false"})
+                return
             note = (
                 ""
                 if self.gateway_vnet_id
@@ -1456,11 +1581,23 @@ class Discovery:
 
     def enterprise_policy(self) -> None:
         key, label = "enterprisePolicy", "Power Platform enterprise policy"
+        candidates, source, error = self.resolve(
+            T_PP_POLICY, "ENTERPRISE_POLICY_ID", None
+        )
+        mine = [c for c in candidates if self.owned(c)]
+        if mine and not error:
+            if len(mine) > 1:
+                names = ", ".join(sorted(short_name(c) for c in mine))
+                self.stop(
+                    key,
+                    label,
+                    f"This environment has {len(mine)} enterprise policies ({names}).",
+                )
+            else:
+                self.managed(key, label, mine, {"REUSE_ENTERPRISE_POLICY": "false"})
+            return
         res, source, ok = self.single(
-            key,
-            label,
-            self.resolve(T_PP_POLICY, "ENTERPRISE_POLICY_ID", None),
-            "ENTERPRISE_POLICY_ID",
+            key, label, (candidates, source, error), "ENTERPRISE_POLICY_ID"
         )
         if not ok:
             return

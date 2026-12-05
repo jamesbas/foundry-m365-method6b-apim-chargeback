@@ -43,3 +43,14 @@ param enableModelGateway = false
 param logRetentionDays = 30
 param logAnalyticsWorkspaceId = '<from discovery; empty means create>'
 param applicationInsightsId = '<from discovery; empty means create>'
+
+param gatewayVnetId = '<from discovery: GATEWAY_VNET_ID>'
+param apimPrivateIpAddress = '<from discovery: APIM_PRIVATE_IP>'
+param apimDnsZoneId = '<from discovery: APIM_DNS_ZONE_ID>'
+param deployPpNetwork = true
+param deployEnterprisePolicy = true
+param ppVnet1Id = ''
+param ppSubnet1Id = ''
+param ppVnet2Id = ''
+param ppSubnet2Id = ''
+param enterprisePolicyId = ''

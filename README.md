@@ -9,7 +9,7 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** milestone M1 (discover and reuse). Nothing is deployed yet. The full README follows
+> **Status:** milestone M2 (Power Platform network and enterprise policy). Nothing is deployed yet. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
@@ -24,6 +24,10 @@ Azure resources the companion created, reuses them, and creates only what's miss
    `POWER_PLATFORM_ENVIRONMENT_ID` are set up).
 3. `./scripts/01-discover.ps1`, from the jump box to include the Foundry agent. Review the reuse
    table.
+4. `azd provision` (with the operator's go-ahead): the Power Platform delegated VNets in both
+   regions, peerings with the gateway VNet, APIM DNS zone links and the enterprise policy.
+5. A Power Platform admin links the policy: `./scripts/15-enterprise-policy.ps1 -Link` (expect up
+   to 30 minutes of connection instability in that environment), then runs `-Diagnose`.
 
 ## What's automated vs manual (so far)
 
@@ -32,6 +36,9 @@ Azure resources the companion created, reuses them, and creates only what's miss
 | Choose the deployment target and companion environment | | Yes | azd values (BUILD-SPEC 6.1) |
 | Check prerequisites | Yes (script 00) | Register missing resource providers | Read-only |
 | Discover and decide reuse vs create | Yes (script 01) | Review the table | Jump box for the agent row |
+| Provision missing resources and children on reused ones | Yes (`azd provision`) | | Anywhere. Hooks: refuses to run before discovery; records children in the ledger |
+| Enterprise policy | Yes (Bicep) | A Power Platform admin links it (script 15 `-Link` or the admin center) | Up to 30 minutes of instability |
+| Subnet diagnostics from both delegated subnets | Yes (script 15 `-Diagnose`) | | After the link |
 
 ## License
 

@@ -137,6 +137,16 @@ foreach ($pe in Select-Type 'microsoft.network/privateendpoints') {
         })
 }
 
+$dnsZoneARecords = @{}
+foreach ($z in Select-Type 'microsoft.network/privatednszones') {
+    # Only APIM gateway zones (path A): the delegated VNets resolve the gateway host through them.
+    if ($z['name'] -notlike '*.azure-api.net') { continue }
+    $records = Get-AzJson @('network', 'private-dns', 'record-set', 'a', 'list', '--zone-name', $z['name'], '--resource-group', $z['resourceGroup'], '--subscription', $subscriptionId)
+    $dnsZoneARecords[$z['id'].ToLowerInvariant()] = @(@($records) | Where-Object { $_ } | ForEach-Object {
+            @{ name = $_['name']; ips = @(@($_['aRecords']) | Where-Object { $_ } | ForEach-Object { [string]$_['ipv4Address'] }) }
+        })
+}
+
 Write-Step 'Workspace tables and saved functions'
 $workspaceTables = @{}
 $workspaceFunctions = @{}
@@ -202,6 +212,7 @@ $facts = [ordered]@{
     modelDeployments        = $modelDeployments
     projectConnections      = $projectConnections
     privateEndpointDnsZones = $peDnsZones
+    dnsZoneARecords         = $dnsZoneARecords
     workspaceTables         = $workspaceTables
     workspaceFunctions      = $workspaceFunctions
     apimSnapshots           = $apimSnapshots

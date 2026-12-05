@@ -121,11 +121,12 @@ if (Get-Command 'pac' -ErrorAction SilentlyContinue) {
     Add-CheckResult WARN 'Power Platform CLI (pac) not found' 'Needed from M6 (connector and solution). Install the Power Platform Tools extension or: dotnet tool install --global Microsoft.PowerApps.CLI.Tool'
 }
 
-$epModule = Get-Module -ListAvailable -Name 'Microsoft.PowerPlatform.EnterprisePolicies' | Sort-Object Version -Descending | Select-Object -First 1
+# Pinned version, the same as scripts/15-enterprise-policy.ps1 imports (BUILD-SPEC 13).
+$epModule = Get-Module -ListAvailable -Name 'Microsoft.PowerPlatform.EnterprisePolicies' | Where-Object { $_.Version -eq [version]'0.21.0' } | Select-Object -First 1
 if ($epModule) {
     Add-CheckResult PASS "Microsoft.PowerPlatform.EnterprisePolicies $($epModule.Version)"
 } else {
-    Add-CheckResult WARN 'Microsoft.PowerPlatform.EnterprisePolicies module not installed' 'Needed in M2 (enterprise policy and subnet diagnostics). Run: Install-Module Microsoft.PowerPlatform.EnterprisePolicies -Scope CurrentUser'
+    Add-CheckResult WARN 'Microsoft.PowerPlatform.EnterprisePolicies 0.21.0 not installed' 'Needed for scripts/15-enterprise-policy.ps1 (link and subnet diagnostics). Run: Install-Module Microsoft.PowerPlatform.EnterprisePolicies -RequiredVersion 0.21.0 -Scope CurrentUser'
 }
 
 # ---------------------------------------------------------------------------------------------

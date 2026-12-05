@@ -9,3 +9,15 @@ infra:
   provider: bicep
   path: infra
   module: main
+
+# preprovision refuses to run before discovery; postprovision records the children Bicep added to
+# reused resources (peerings, DNS zone links) in .azure/<env>/reuse-ledger.json (BUILD-SPEC 4.3).
+hooks:
+  preprovision:
+    shell: pwsh
+    run: ./scripts/lib/provision-hooks.ps1 -Phase pre
+    continueOnError: false
+  postprovision:
+    shell: pwsh
+    run: ./scripts/lib/provision-hooks.ps1 -Phase post
+    continueOnError: false

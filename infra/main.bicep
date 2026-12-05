@@ -116,6 +116,30 @@ param logAnalyticsWorkspaceId string = ''
 @description('Reused Application Insights resource ID, from discovery. Empty means create.')
 param applicationInsightsId string = ''
 
+@description('VNet that holds the APIM private IP or private endpoint, from discovery (path A: the APIM VNet). The delegated VNets peer with it.')
+param gatewayVnetId string = ''
+
+@description('APIM private IP (path A) or private endpoint IP, from discovery. The delegated subnets\' NSGs allow 443 to it.')
+param apimPrivateIpAddress string = ''
+
+@description('APIM private DNS zone resource ID, from discovery (path A: <apim-name>.azure-api.net). Linked to the delegated VNets.')
+param apimDnsZoneId string = ''
+
+@description('Create the Power Platform delegated network (false only when discovery reused delegated subnets).')
+param deployPpNetwork bool = true
+
+@description('Create the enterprise policy (false only when discovery reused one).')
+param deployEnterprisePolicy bool = true
+
+@description('Reused delegated VNets and subnets, from discovery. Used only when deployPpNetwork is false.')
+param ppVnet1Id string = ''
+param ppSubnet1Id string = ''
+param ppVnet2Id string = ''
+param ppSubnet2Id string = ''
+
+@description('Reused enterprise policy ID, from discovery. Used only when deployEnterprisePolicy is false.')
+param enterprisePolicyId string = ''
+
 var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
 
 // Only on resources this repo creates; never on reused resources (BUILD-SPEC 4.3, 6.1).
@@ -138,6 +162,42 @@ module existingRefs 'modules/existing-refs.bicep' = if (!empty(foundryAccountNam
   }
 }
 
+// Power Platform delegated network (BUILD-SPEC 7.2): two VNets, delegated subnets, NSGs, peerings
+// with the gateway VNet and links from the APIM private DNS zone.
+module ppNetwork 'modules/pp-network.bicep' = if (deployPpNetwork) {
+  name: 'pp-network-${resourceToken}'
+  params: {
+    namePrefix: namePrefix
+    resourceToken: resourceToken
+    tags: tags
+    ppRegion1: ppRegion1
+    ppRegion2: ppRegion2
+    ppVnet1Prefix: ppVnet1Prefix
+    ppVnet2Prefix: ppVnet2Prefix
+    ppSubnetPrefixLength: ppSubnetPrefixLength
+    gatewayVnetId: gatewayVnetId
+    apimPrivateIpAddress: apimPrivateIpAddress
+    apimDnsZoneId: apimDnsZoneId
+  }
+}
+
+var reusedPpNetworks = [
+  { id: ppVnet1Id, subnetId: ppSubnet1Id, subnetName: last(split(ppSubnet1Id, '/')) }
+  { id: ppVnet2Id, subnetId: ppSubnet2Id, subnetName: last(split(ppSubnet2Id, '/')) }
+]
+var ppVirtualNetworks = ppNetwork.?outputs.virtualNetworks ?? reusedPpNetworks
+
+// Enterprise policy (BUILD-SPEC 7.3). Linking it to the environment is manual (script 15 -Link).
+module enterprisePolicy 'modules/pp-enterprise-policy.bicep' = if (deployEnterprisePolicy && (deployPpNetwork || !empty(ppSubnet1Id))) {
+  name: 'pp-enterprise-policy-${resourceToken}'
+  params: {
+    name: 'ep-${namePrefix}-6b-${resourceToken}'
+    location: powerPlatformGeo
+    tags: tags
+    virtualNetworks: ppVirtualNetworks
+  }
+}
+
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
 output APIM_PATH string = apimPath
@@ -149,3 +209,11 @@ output APPLICATIONINSIGHTS_ID string = existingRefs.?outputs.applicationInsights
 output APIM_NAME string = apimName
 output APIM_GATEWAY_HOST string = existingRefs.?outputs.apimGatewayHost ?? ''
 output APIM_PRINCIPAL_ID string = existingRefs.?outputs.apimPrincipalId ?? ''
+output PP_VNET1_ID string = ppVirtualNetworks[0].id
+output PP_SUBNET1_ID string = ppVirtualNetworks[0].subnetId
+output PP_VNET2_ID string = ppVirtualNetworks[1].id
+output PP_SUBNET2_ID string = ppVirtualNetworks[1].subnetId
+output ENTERPRISE_POLICY_ID string = enterprisePolicy.?outputs.id ?? enterprisePolicyId
+// JSON array of { childId, parentResourceId, type } that the postprovision hook appends to the
+// reuse ledger (scripts/lib/provision-hooks.ps1).
+output LEDGER_CHILDREN string = string(ppNetwork.?outputs.ledgerChildren ?? [])

@@ -50,3 +50,16 @@ param logRetentionDays = int(readEnvironmentVariable('LOG_RETENTION_DAYS', '30')
 // Reused observability, from discovery. Empty means create.
 param logAnalyticsWorkspaceId = readEnvironmentVariable('LOG_ANALYTICS_WORKSPACE_ID', '')
 param applicationInsightsId = readEnvironmentVariable('APPLICATIONINSIGHTS_ID', '')
+
+// Gateway side of the Power Platform network, from discovery (BUILD-SPEC 7.2, 7.4).
+param gatewayVnetId = readEnvironmentVariable('GATEWAY_VNET_ID', '')
+param apimPrivateIpAddress = readEnvironmentVariable('APIM_PRIVATE_IP', '')
+param apimDnsZoneId = readEnvironmentVariable('APIM_DNS_ZONE_ID', '')
+// Discovery sets REUSE_* to true only when it found someone else's resource to reuse.
+param deployPpNetwork = readEnvironmentVariable('REUSE_PP_NETWORK', 'false') != 'true'
+param deployEnterprisePolicy = readEnvironmentVariable('REUSE_ENTERPRISE_POLICY', 'false') != 'true'
+param ppVnet1Id = readEnvironmentVariable('PP_VNET1_ID', '')
+param ppSubnet1Id = readEnvironmentVariable('PP_SUBNET1_ID', '')
+param ppVnet2Id = readEnvironmentVariable('PP_VNET2_ID', '')
+param ppSubnet2Id = readEnvironmentVariable('PP_SUBNET2_ID', '')
+param enterprisePolicyId = readEnvironmentVariable('ENTERPRISE_POLICY_ID', '')
