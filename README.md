@@ -171,6 +171,7 @@ Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/de
 | Probes, findings, export | Yes (scripts 60, 70, 80) | Review and sign off | Probes inside the VNet |
 | Model prices and cost centers | Reused from the companion | FinOps enters prices | No default prices |
 | Teardown | Yes (script 99) | Unpublish, remove the connector, unlink the policy | Created resources and children only; reused resources stay |
+| Phase 2 AI gateway on the agent's model calls (C5) | No (`enableModelGateway` deploys nothing) | Optional, by hand | [docs/model-gateway.md](docs/model-gateway.md) |
 
 ## Capture points
 
@@ -180,7 +181,7 @@ Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/de
 | C2 | APIM gateway log and trace | `ApiManagementGatewayLogs` | Yes | Yes, from the validated token | None |
 | C3 | APIM LLM log | `ApiManagementGatewayLlmLog` | Yes (message logging off) | Through C2 (`CorrelationId`) | C5 |
 | C4 | Foundry server-side traces | `AppDependencies`, `AppRequests` | Yes (reused) | Through the response ID | C3 |
-| C5 | AI gateway on the agent's model calls | — | No (flag only) | No | — |
+| C5 | AI gateway on the agent's model calls | — | No (flag only; [guide](docs/model-gateway.md)) | No | — |
 | C6 | Copilot Agents usage report | `AgentsUsageReport_CL` | Optional (manual) | Adoption only | C2 |
 
 ## Per-user enforcement
@@ -226,6 +227,31 @@ The workbook, "Method 6B chargeback (<environment>)", has six tabs:
 
 `scripts/80-export-chargeback.py` writes the same cost-center CSV and checks its totals.
 Reconcile monthly against Cost Management, as in the companion.
+
+## Phase 2: an AI gateway on the agent's model calls (C5)
+
+This repo's APIM is the **front door**: it sees each user's call to the agent and the tokens
+Foundry reports for the whole response. A second gateway position sits **behind** the agent,
+on the model calls it makes. Foundry calls this "bring your own model": a model connection of
+category `ApiManagement` or `ModelGateway`, and an agent whose model is
+`<connection-name>/<model-name>`. That gateway (C5) can limit and meter each model call
+inside tool loops, balance load across deployments and apply content safety.
+
+It isn't built here. `enableModelGateway` is `false` by default, and provisioning with it off
+creates nothing new. Even with it on, the stub deploys nothing; it points to the guide. Its
+limits:
+
+- **No user.** The caller is the Foundry project's managed identity, so per-user limits and
+  chargeback stay at the front door.
+- **Users only through correlation** with the agent's response in Foundry traces.
+- **Prompt agents only.**
+- **Unsupported features:** Foundry IQ knowledge bases, agent memory, guardrails and some
+  tools (Grounding with Bing, image generation, computer use).
+- **Harder networking.** Connected-model calls come from the managed Agent Service inference
+  plane, which must be able to reach the gateway.
+
+[docs/model-gateway.md](docs/model-gateway.md) has the three gateway positions, setup steps and
+how C5 rows stay out of the per-user chargeback.
 
 ## Costs and teardown
 

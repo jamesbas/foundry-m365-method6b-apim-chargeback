@@ -486,3 +486,12 @@ What if: nothing was changed. Run without -WhatIf to tear down.
 Log Analytics Reader for the operators and Monitoring Metrics Publisher for APIM's identity
 already existed (the companion granted them), so they're listed as not owned and left alone. The policy wasn't
 linked to a Power Platform environment, so nothing was held back.
+
+## 11. Phase 2: AI gateway on the agent's model calls (optional, BUILD-SPEC 7.10)
+
+Nothing to run. `enableModelGateway` stays `false`, and provisioning with it off creates
+nothing new. Checked with `azd provision --preview` in December 2026: no creates, and the same
+two VNet "Modify" lines (`privateEndpointVNetPolicies` and the peering list, what-if noise on
+the delegated VNets) as before M11. Setting it to `true` still deploys nothing; the
+`MODEL_GATEWAY_STATUS` output points to [model-gateway.md](model-gateway.md), which covers the
+manual setup and its limits.

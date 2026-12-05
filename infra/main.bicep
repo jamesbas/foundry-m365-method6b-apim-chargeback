@@ -401,7 +401,15 @@ module workbook 'modules/workbook.bicep' = if (!empty(logAnalyticsWorkspaceId)) 
 
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
+// Phase 2 AI gateway on the agent's model calls (C5, BUILD-SPEC 7.10): documentation only. With the
+// flag off (default) this module isn't deployed; with it on, it deploys nothing and points to
+// docs/model-gateway.md.
+module modelGateway 'modules/model-gateway.bicep' = if (enableModelGateway) {
+  name: 'model-gateway-${resourceToken}'
+}
+
 output APIM_PATH string = apimPath
+output MODEL_GATEWAY_STATUS string = modelGateway.?outputs.status ?? 'disabled'
 output WORKBOOK_ID string = workbook.?outputs.id ?? ''
 output TARGET_AGENT_NAME string = targetAgentName
 output FOUNDRY_PROJECT_ENDPOINT string = existingRefs.?outputs.foundryProjectEndpoint ?? ''

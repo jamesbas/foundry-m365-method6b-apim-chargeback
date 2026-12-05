@@ -158,7 +158,7 @@ and token traffic don't.
 | C2 | APIM gateway log and trace | `ApiManagementGatewayLogs` | `CorrelationId` | Yes, from the validated token | None |
 | C3 | APIM LLM log | `ApiManagementGatewayLlmLog` | `CorrelationId` | Through C2 | C5, if an AI gateway existed |
 | C4 | Foundry server-side traces | `AppDependencies`, `AppRequests` (the companion's `fn_FoundrySpans()`) | Response ID | No | C3 |
-| C5 | Phase 2 AI gateway on the agent's model calls | Not built (`enableModelGateway = false`) | Response ID | No | — |
+| C5 | Phase 2 AI gateway on the agent's model calls ([model-gateway.md](model-gateway.md)) | Not built (`enableModelGateway = false`) | Through Foundry traces | No | — |
 | C6 | Copilot Agents usage report | `AgentsUsageReport_CL` (reused) | Agent, date | Adoption only | C2 |
 
 `fn6b_Usage` joins C2 to C3 on `CorrelationId` and to C4 on the response ID.
