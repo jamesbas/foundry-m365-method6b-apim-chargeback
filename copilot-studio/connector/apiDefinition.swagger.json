@@ -1,7 +1,7 @@
 {
   "swagger": "2.0",
   "info": {
-    "title": "Foundry Agent Gateway (6B)",
+    "title": "Foundry Agent Gateway 6B",
     "description": "Calls the Method 6B Foundry agent through the private APIM gateway with the signed-in user's Microsoft Entra token. Template: scripts/30-build-connector.ps1 sets host and the agent name.",
     "version": "1.0"
   },

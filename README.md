@@ -111,7 +111,9 @@ deletes the Foundry account, workspace and APIM this repo depends on. See
   admin for consent on the connector app.
 - **Power Platform:** a dedicated **Managed Environment** with Dataverse, in the region whose
   Azure pair matches the delegated VNets (default United States: eastus + westus), **in the same
-  Entra tenant as the Azure subscription**. A Power Platform admin links the enterprise policy.
+  Entra tenant as the Azure subscription**, whose data policies allow custom connectors. A Power
+  Platform admin links the enterprise policy. To try the Copilot Studio side first, without Azure,
+  use the mock connector ([copilot-studio/README.md](copilot-studio/README.md#try-it-with-the-mock-no-azure)).
 - **Licenses:** Copilot Studio capacity, the premium connector entitlement, and Microsoft 365
   Copilot or Teams for the test users.
 - **Test users:** at least two, in the test user group, assigned to the gateway app.
@@ -164,7 +166,7 @@ Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/de
 | Target agent | Yes (script 20: reuse, or create a prompt agent) | | Inside the VNet |
 | `foundry-agent` API, policy and logging on APIM | Yes (`azd provision`) | | Reuses the APIM's loggers and diagnostic settings |
 | Gateway smoke tests S1–S4 | Yes (script 25) | | S1, S3, S4 inside the VNet; S2 outside |
-| Custom connector and Copilot Studio solution | Yes (scripts 30, 35) | Create the solution and build the agent once; paste the connector secret | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
+| Custom connector and Copilot Studio solution | Yes (scripts 30, 35; script 30 creates the solution) | Build the agent once; paste the connector secret; a data policy that allows the custom connector | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
 | Publish the agent to Teams and Microsoft 365 Copilot | | Yes | Maker portal and Microsoft 365 admin center ([copilot-studio/README.md](copilot-studio/README.md)) |
 | Test conversations | | Yes | `tests/test-plan.csv` |
 | KQL functions and workbook | Yes (`azd provision`) | | Fixture and workbook query tests: `tests/kql/run_kql_tests.py` |

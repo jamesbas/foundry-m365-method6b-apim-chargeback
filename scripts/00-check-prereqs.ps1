@@ -275,15 +275,28 @@ if ($SkipPowerPlatform) {
     } else {
         Add-CheckResult PASS "Power Platform environment $ppEnvironment is visible"
         # A Managed Environment has governance protection level 'Standard' (Learn: "Enable managed
-        # environments", pac admin set-governance-config --protection-level Standard).
-        # VERIFY: the property path of the protection level in `pac admin list --json` output.
-        $raw = $list.StdOut
-        if ($raw -match '"protectionLevel"\s*:\s*"Standard"') {
+        # environments"). `pac admin list --json` doesn't return it, so read the Power Platform admin
+        # API: properties.governanceConfiguration.protectionLevel and location (seen live, pac 1.48.2).
+        $details = $null
+        $tok = Invoke-NativeCommand -FilePath 'az' -ArgumentList @('account', 'get-access-token', '--resource', 'https://service.powerapps.com/', '--query', 'accessToken', '--output', 'tsv')
+        if ($tok.ExitCode -eq 0 -and $tok.StdOut) {
+            try {
+                $details = Invoke-RestMethod -Uri "https://api.bap.microsoft.com/providers/Microsoft.BusinessAppPlatform/scopes/admin/environments/$($ppEnvironment)?api-version=2021-04-01" -Headers @{ Authorization = "Bearer $($tok.StdOut.Trim())" } -TimeoutSec 60
+            } catch { $details = $null }
+        }
+        $tok = $null
+        $protection = if ($details) { [string]$details.properties.governanceConfiguration.protectionLevel } else { '' }
+        if ($protection -eq 'Standard') {
             Add-CheckResult PASS 'It is a Managed Environment (protectionLevel Standard)'
-        } elseif ($raw -match '"protectionLevel"\s*:\s*"Basic"') {
-            Add-CheckResult FAIL 'It is not a Managed Environment' 'Virtual network support needs a Managed Environment. A Power Platform admin enables it in the admin center.'
+        } elseif ($protection) {
+            Add-CheckResult FAIL "It is not a Managed Environment (protectionLevel $protection)" 'Virtual network support needs a Managed Environment. A Power Platform admin enables it in the admin center.'
         } else {
-            Add-CheckResult WARN "Couldn't tell whether it's a Managed Environment" 'Check in the Power Platform admin center (Environments, Managed Environments column).'
+            Add-CheckResult WARN "Couldn't tell whether it's a Managed Environment" 'The admin API needs az login in the environment''s tenant. Check in the Power Platform admin center (Environments, Managed Environments column).'
+        }
+        $geo = Get-Value $values 'POWER_PLATFORM_GEO'
+        if (-not $geo) { $geo = 'unitedstates' }
+        if ($details -and [string]$details.location -ne $geo) {
+            Add-CheckResult FAIL "The environment is in $($details.location), not $geo" 'The delegated VNets must be in the Azure regions of the environment''s region (POWER_PLATFORM_GEO, PP_REGION1, PP_REGION2).'
         }
     }
 }

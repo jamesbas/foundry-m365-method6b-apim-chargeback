@@ -27,7 +27,7 @@ beginDialog:
     # [designer] Log custom event "foundry.call.start" with properties: userId = System.User.Id
     #            (the token's sub claim, not the object ID), conversationId = System.Conversation.Id,
     #            agentName = the connector's agent. No message text.
-    # [designer] Call an action > Foundry Agent Gateway (6B) > Ask the Foundry agent (InvokeAgent):
+    # [designer] Call an action > Foundry Agent Gateway 6B > Ask the Foundry agent (InvokeAgent):
     #            Message = Topic.Question, Previous response id = Global.FoundryResponseId,
     #            output to Topic.AgentReply. End user credentials.
 

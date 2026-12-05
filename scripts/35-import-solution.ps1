@@ -17,8 +17,15 @@
     connections stay in the environment, and the connector's client secret is never part of a
     solution.
 
+    -Mock: the same, for the test-only solution built against the mock connector
+    (scripts/30-build-connector.ps1 -Mock), in copilot-studio/solution-mock/ (default name
+    fm6bMethod6bMock), so it never replaces the real solution. No azd environment needed.
+
     Runs anywhere (Power Platform APIs are public). Needs the pac CLI and `pac auth create`.
     Supports -WhatIf.
+
+.PARAMETER PowerPlatformEnvironmentId
+    Environment to use. Default: POWER_PLATFORM_ENVIRONMENT_ID from azd.
 
 .PARAMETER SolutionName
     Unique name of the solution. Default: the UniqueName in copilot-studio/solution/Other/Solution.xml,
@@ -27,6 +34,7 @@
 .EXAMPLE
     ./scripts/35-import-solution.ps1 -Export
     ./scripts/35-import-solution.ps1
+    ./scripts/35-import-solution.ps1 -Mock -Export -PowerPlatformEnvironmentId <id>
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Interactive script with colored output.')]
 [CmdletBinding(SupportsShouldProcess)]
@@ -34,7 +42,9 @@ param(
     [string]$Environment,
     [switch]$Export,
     [string]$SolutionName,
-    [string]$SettingsFile
+    [string]$SettingsFile,
+    [switch]$Mock,
+    [string]$PowerPlatformEnvironmentId
 )
 
 Set-StrictMode -Version Latest
@@ -42,7 +52,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'lib/Method6b.psm1') -Force
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$SolutionDir = Join-Path $RepoRoot 'copilot-studio/solution'
+$SolutionDir = Join-Path $RepoRoot $(if ($Mock) { 'copilot-studio/solution-mock' } else { 'copilot-studio/solution' })
 $OutDir = Join-Path $RepoRoot 'out/solution'
 
 function Get-Value([hashtable]$Values, [string]$Name, [string]$Default = '') {
@@ -64,9 +74,13 @@ function Get-SolutionVersion([string]$EnvironmentId, [string]$Name) {
     return $(if ($version) { $version } else { 'present' })
 }
 
-$values = Get-AzdEnvironment -Environment $Environment
-$envId = Get-Value $values 'POWER_PLATFORM_ENVIRONMENT_ID'
-if (-not $envId) { throw 'POWER_PLATFORM_ENVIRONMENT_ID is not set. Run: azd env set POWER_PLATFORM_ENVIRONMENT_ID <environment ID>' }
+if ($Mock) {
+    try { $values = Get-AzdEnvironment -Environment $Environment } catch { $values = @{} }
+} else {
+    $values = Get-AzdEnvironment -Environment $Environment
+}
+$envId = if ($PowerPlatformEnvironmentId) { $PowerPlatformEnvironmentId } else { Get-Value $values 'POWER_PLATFORM_ENVIRONMENT_ID' }
+if (-not $envId) { throw 'No Power Platform environment. Pass -PowerPlatformEnvironmentId or run: azd env set POWER_PLATFORM_ENVIRONMENT_ID <environment ID>' }
 if (-not (Get-Command 'pac' -ErrorAction SilentlyContinue)) { throw 'The pac CLI is not installed. See scripts/00-check-prereqs.ps1.' }
 $auth = Invoke-NativeCommand -FilePath 'pac' -ArgumentList @('auth', 'list')
 if ($auth.ExitCode -ne 0 -or $auth.StdOut -notmatch '\*') { throw "No active pac auth profile. Run: pac auth create --environment $envId" }
@@ -74,7 +88,8 @@ if ($auth.ExitCode -ne 0 -or $auth.StdOut -notmatch '\*') { throw "No active pac
 $solutionXml = Join-Path $SolutionDir 'Other/Solution.xml'
 $name = $SolutionName
 if (-not $name -and (Test-Path $solutionXml)) { $name = [string]([xml](Get-Content $solutionXml -Raw)).ImportExportXml.SolutionManifest.UniqueName }
-if (-not $name) { $name = Get-Value $values 'PP_SOLUTION_NAME' 'Method6BChargeback' }
+if ($Mock -and $name -and $name -eq (Get-Value $values 'PP_SOLUTION_NAME' 'Method6BChargeback')) { throw "The mock solution can't be the real solution '$name'. Use another -SolutionName." }
+if (-not $name) { $name = if ($Mock) { 'fm6bMethod6bMock' } else { Get-Value $values 'PP_SOLUTION_NAME' 'Method6BChargeback' } }
 New-Item -ItemType Directory -Path $OutDir -Force -WhatIf:$false | Out-Null
 $zip = Join-Path $OutDir "$name.zip"
 
@@ -84,6 +99,7 @@ if ($Export) {
     $staging = Join-Path $OutDir "unpack-$name"
     if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
     Invoke-Pac @('solution', 'unpack', '--zipfile', $zip, '--folder', $staging, '--packagetype', 'Unmanaged') | Out-Null
+    New-Item -ItemType Directory -Path $SolutionDir -Force | Out-Null
     Get-ChildItem $SolutionDir -Force | Where-Object { $_.Name -ne '.gitkeep' } | Remove-Item -Recurse -Force
     Copy-Item (Join-Path $staging '*') $SolutionDir -Recurse -Force
     Remove-Item $staging -Recurse -Force

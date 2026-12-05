@@ -6,7 +6,14 @@ import json
 
 import pytest
 
-from scripts.lib.connector import TEMPLATES, ConnectorError, render
+from scripts.lib.connector import (
+    MOCK_SCRIPT,
+    TEMPLATES,
+    ConnectorError,
+    check_title,
+    render,
+    render_mock,
+)
 
 DEFINITION = json.loads(
     (TEMPLATES / "apiDefinition.swagger.json").read_text(encoding="utf-8")
@@ -45,3 +52,22 @@ def test_render_refuses_missing_settings() -> None:
         render(DEFINITION, PROPERTIES, **(SETTINGS | {"gateway_app_id": ""}))
     with pytest.raises(ConnectorError, match="host"):
         render(DEFINITION, PROPERTIES, **(SETTINGS | {"host": ""}))
+
+
+def test_mock_has_the_same_action_without_auth_and_runs_the_script() -> None:
+    api, props = render_mock(DEFINITION, PROPERTIES)
+    assert api["paths"].keys() == DEFINITION["paths"].keys()
+    assert api["definitions"] == DEFINITION["definitions"]
+    assert "securityDefinitions" not in api and "security" not in api
+    assert props["properties"]["connectionParameters"] == {}
+    assert props["properties"]["scriptOperations"] == ["InvokeAgent"]
+    assert "ExecuteAsync" in MOCK_SCRIPT.read_text(encoding="utf-8")
+
+
+def test_connector_title_rules_from_pac() -> None:
+    # pac connector create rejected a 31-character title and one with parentheses.
+    with pytest.raises(ConnectorError):
+        check_title({"info": {"title": "Foundry Agent Gateway (6B mock)"}})
+    with pytest.raises(ConnectorError):
+        check_title({"info": {"title": "Foundry Agent Gateway (6B)"}})
+    check_title({"info": {"title": "Foundry Gateway 6B Mock"}})

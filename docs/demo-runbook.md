@@ -250,6 +250,13 @@ pac auth create --environment <environment ID>
 subscription that holds the enterprise policy (Learn: VNet support FAQ). Check with the admin API:
 an environment in another tenant returns `EnvironmentNotFound`.
 
+**Data policy requirement.** The environment's data loss prevention (DLP) policies must allow the
+custom connector. In December 2026, a Microsoft corporate developer environment's default policy
+("Personal Developer - (default)") blocked creating any connection to a custom connector. The
+connector itself was created, but Copilot Studio refused the connection. A Power Platform admin
+has to allow it, for example by putting the connector in the policy's Business group.
+<!-- VERIFY: how a DLP policy classifies a custom connector (Learn: "Data policies for custom connectors") before writing the admin step as a command. -->
+
 **Automated** (anywhere):
 
 ```powershell
@@ -259,9 +266,23 @@ an environment in another tenant returns `EnvironmentNotFound`.
 ./scripts/35-import-solution.ps1            # later: pack and import the solution (idempotent)
 ```
 
+**No Azure yet?** `30-build-connector.ps1 -Mock -Deploy -PowerPlatformEnvironmentId <id>` deploys a
+test-only stand-in, **Foundry Gateway 6B Mock**: the same action, no sign-in, and custom code that
+answers like the gateway (429 for `#throttle`). Use it to build the agent and topic in any
+environment whose data policy allows custom connectors
+([copilot-studio/README.md](../copilot-studio/README.md#try-it-with-the-mock-no-azure)). Checked
+in December 2026:
+
+- The script created the solution (pac solution init, pack and import) and the mock connector.
+- A second run updated it in place.
+- The custom code compiled in Power Platform.
+
+Two pac rules it surfaced now apply to both connectors: the title must be at most 30 characters
+and use only letters, digits, spaces, `-` or `_`.
+
 **Manual**, in this order (details in [copilot-studio/README.md](../copilot-studio/README.md)):
 
-1. Create the solution `Method6BChargeback` in Power Apps (once), then run `30-build-connector.ps1 -Deploy`.
+1. Run `30-build-connector.ps1 -Deploy`. It creates the solution `Method6BChargeback` (or `PP_SOLUTION_NAME`) if it's missing.
 2. Create a client secret on `<prefix>-6b-connector` (Entra admin center > App registrations >
    Certificates & secrets) and paste it into the connector's **Security** tab. Never save it to a
    file, the repo or azd.
