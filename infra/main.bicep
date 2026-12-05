@@ -91,7 +91,14 @@ param tokensPerMinutePerUser int = 2000
 @description('llm-token-limit token quota per user oid. 0 disables the quota attributes.')
 param tokenQuotaPerUser int = 0
 
-// VERIFY: allowed token-quota-period values on the llm-token-limit Learn page (M5).
+// Values from the llm-token-limit Learn page.
+@allowed([
+  'Hourly'
+  'Daily'
+  'Weekly'
+  'Monthly'
+  'Yearly'
+])
 @description('llm-token-limit token-quota-period. Used only when tokenQuotaPerUser > 0.')
 param tokenQuotaPeriod string = 'Daily'
 
@@ -163,6 +170,24 @@ param rbacGroupAgentConsumer bool = false
 
 @description('From discovery: operators that still need Log Analytics Reader on the workspace.')
 param rbacOperatorPrincipalIds array = []
+
+@description('gatewayAudience mode: the audience APIM accepts, the gateway app ID (ENTRA_GATEWAY_AUDIENCE from scripts/05-entra-apps.ps1; v2 tokens carry it in aud).')
+param gatewayAudience string = ''
+
+@description('From discovery: an Application Insights logger on the APIM that already targets the reused Application Insights. Empty: create one.')
+param apimAppInsightsLoggerName string = ''
+
+@description('From discovery: create the built-in azuremonitor logger (false when the APIM has it).')
+param apimCreateAzureMonitorLogger bool = true
+
+@description('From discovery: create the service-level azuremonitor diagnostic (false when the APIM has it).')
+param apimCreateAzureMonitorDiagnostic bool = true
+
+@description('From discovery: diagnostic setting categories no existing setting already sends to the workspace.')
+param apimDiagnosticCategories array = [
+  'GatewayLogs'
+  'GatewayLlmLogs'
+]
 
 var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
 
@@ -300,6 +325,52 @@ module rbac 'modules/rbac.bicep' = if (!empty(foundryAccountName) && !empty(foun
   }
 }
 
+// The foundry-agent API and its logging (BUILD-SPEC 7.5, 7.6). Deployed once the agent and the
+// audience are known: TARGET_AGENT_NAME (scripts/20-ensure-agent.py or discovery from the VNet)
+// and, in gatewayAudience mode, ENTRA_GATEWAY_AUDIENCE (scripts/05-entra-apps.ps1).
+// VERIFY: the aud claim of a user token for https://ai.azure.com (userPassthrough, V6).
+var effectiveAudience = gatewayAuthMode == 'userPassthrough' ? 'https://ai.azure.com' : gatewayAudience
+var effectiveApimName = apimPath == 'C' ? (apimNew.?outputs.name ?? '') : apimName
+var apimResourceGroupName = apimPath == 'C' ? resourceGroup().name : reuseResourceGroupName
+var deployAgentApi = !empty(apimPath) && !empty(foundryAccountName) && !empty(foundryProjectName) && !empty(targetAgentName) && !empty(effectiveAudience)
+
+module agentApi 'modules/apim-foundry-agent-api.bicep' = if (deployAgentApi) {
+  name: 'apim-agent-api-${resourceToken}'
+  scope: resourceGroup(apimResourceGroupName)
+  params: {
+    apimName: effectiveApimName
+    projectEndpoint: existingRefs.?outputs.foundryProjectEndpoint ?? ''
+    audience: effectiveAudience
+    authMode: gatewayAuthMode
+    allowedAgents: targetAgentName
+    tokensPerMinutePerUser: tokensPerMinutePerUser
+    tokenQuotaPerUser: tokenQuotaPerUser
+    tokenQuotaPeriod: tokenQuotaPeriod
+    apimIsReused: apimPath != 'C'
+  }
+}
+
+module apimLogging 'modules/apim-logging.bicep' = if (deployAgentApi && !empty(applicationInsightsId) && !empty(logAnalyticsWorkspaceId)) {
+  name: 'apim-logging-${resourceToken}'
+  scope: resourceGroup(apimResourceGroupName)
+  params: {
+    apimName: effectiveApimName
+    apiName: agentApi.?outputs.apiName ?? 'foundry-agent'
+    applicationInsightsId: applicationInsightsId
+    existingAppInsightsLoggerName: apimPath == 'C' ? '' : apimAppInsightsLoggerName
+    appInsightsLoggerName: '${namePrefix}-6b-appinsights'
+    createAzureMonitorLogger: apimPath == 'C' || apimCreateAzureMonitorLogger
+    createAzureMonitorDiagnostic: apimPath == 'C' || apimCreateAzureMonitorDiagnostic
+    logAnalyticsWorkspaceId: logAnalyticsWorkspaceId
+    diagnosticSettingName: 'foundry-m365-method6b-${environmentName}'
+    diagnosticCategories: apimPath == 'C' ? ['GatewayLogs', 'GatewayLlmLogs'] : apimDiagnosticCategories
+    apimIsReused: apimPath != 'C'
+  }
+  dependsOn: [
+    rbac
+  ]
+}
+
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
 output APIM_PATH string = apimPath
@@ -337,5 +408,7 @@ output LEDGER_CHILDREN string = string(concat(
   ppNetwork.?outputs.ledgerChildren ?? [],
   gatewayNetwork.?outputs.ledgerChildren ?? [],
   rbac.?outputs.ledgerChildren ?? [],
+  agentApi.?outputs.ledgerChildren ?? [],
+  apimLogging.?outputs.ledgerChildren ?? [],
   apimPrivateEndpointChildren
 ))

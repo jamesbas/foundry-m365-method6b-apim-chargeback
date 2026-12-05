@@ -13,6 +13,9 @@ import pytest
 
 from scripts.lib.discovery import (
     COMPANION_DEMO_TAG,
+    ROLE_FOUNDRY_AGENT_CONSUMER,
+    ROLE_LOG_ANALYTICS_READER,
+    ROLE_MONITORING_METRICS_PUBLISHER,
     Discovery,
     Result,
     build_ledger,
@@ -293,7 +296,7 @@ def facts() -> dict[str, Any]:
                 assignment(
                     APPI,
                     APIM_MI,
-                    "3913510d-42f4-4e42-8a64-420c390055eb",
+                    ROLE_MONITORING_METRICS_PUBLISHER,
                     COMPANION_DESC,
                 )
             ],
@@ -301,7 +304,7 @@ def facts() -> dict[str, Any]:
                 assignment(
                     WORKSPACE,
                     "op-1",
-                    "73c42c96-874c-492b-b04d-ab87d138a893",
+                    ROLE_LOG_ANALYTICS_READER,
                     COMPANION_DESC,
                 )
             ],
@@ -679,10 +682,10 @@ def test_rbac_keeps_managing_this_environments_grants(facts: dict[str, Any]) -> 
     ours = assignment(
         PROJECT,
         APIM_MI,
-        "eed3b665-ab3a-47b6-8f48-c9382fb1dad6",
+        ROLE_FOUNDRY_AGENT_CONSUMER,
         "foundry-m365-method6b:env6b",
     )
-    inherited = assignment(RG, APIM_MI, "eed3b665-ab3a-47b6-8f48-c9382fb1dad6", "")
+    inherited = assignment(RG, APIM_MI, ROLE_FOUNDRY_AGENT_CONSUMER, "")
     facts["roleAssignments"][PROJECT.lower()] = [ours]
 
     row = Discovery(facts).run().get("rbac:apimAgentConsumer")
@@ -703,3 +706,76 @@ def test_rbac_user_passthrough_grants_the_group_not_apim(facts: dict[str, Any]) 
     values = Discovery(facts).run().azd_values
     assert values["RBAC_GROUP_AGENT_CONSUMER"] == "create"
     assert "RBAC_APIM_AGENT_CONSUMER" not in values
+
+
+def test_apim_logging_reuses_the_companion_pieces_and_adds_only_llm_logs(
+    facts: dict[str, Any],
+) -> None:
+    facts["apimSnapshots"][APIM.lower()].update(
+        loggerDetails=[
+            {
+                "name": "appinsights",
+                "loggerType": "applicationInsights",
+                "resourceId": APPI,
+            },
+            {"name": "azuremonitor", "loggerType": "azureMonitor", "resourceId": ""},
+        ],
+        diagnostics=["applicationinsights", "azuremonitor"],
+        diagnosticSettings=[
+            {
+                "name": "companion",
+                "workspaceId": WORKSPACE,
+                "categories": ["GatewayLogs"],
+            },
+            # Our own setting from an earlier provision doesn't count as covered.
+            {
+                "name": "foundry-m365-method6b-env6b",
+                "workspaceId": WORKSPACE,
+                "categories": ["GatewayLlmLogs"],
+            },
+        ],
+    )
+
+    values = Discovery(facts).run().azd_values
+    assert values["APIM_APPINSIGHTS_LOGGER_NAME"] == "appinsights"
+    assert values["APIM_CREATE_AZUREMONITOR_LOGGER"] == "false"
+    assert values["APIM_CREATE_AZUREMONITOR_DIAGNOSTIC"] == "false"
+    assert json.loads(values["APIM_DIAGNOSTIC_CATEGORIES"]) == ["GatewayLlmLogs"]
+
+
+def test_apim_logging_creates_what_a_bare_apim_lacks(facts: dict[str, Any]) -> None:
+    # A logger for another Application Insights and a setting to another workspace don't count.
+    facts["apimSnapshots"][APIM.lower()].update(
+        loggerDetails=[
+            {
+                "name": "other",
+                "loggerType": "applicationInsights",
+                "resourceId": "/x/appi2",
+            }
+        ],
+        diagnosticSettings=[
+            {"name": "s", "workspaceId": "/x/law2", "categories": ["GatewayLogs"]}
+        ],
+    )
+
+    values = Discovery(facts).run().azd_values
+    assert values["APIM_APPINSIGHTS_LOGGER_NAME"] == ""
+    assert values["APIM_CREATE_AZUREMONITOR_LOGGER"] == "true"
+    assert json.loads(values["APIM_DIAGNOSTIC_CATEGORIES"]) == [
+        "GatewayLogs",
+        "GatewayLlmLogs",
+    ]
+
+
+def test_apim_logging_counts_the_all_logs_category_group(facts: dict[str, Any]) -> None:
+    facts["apimSnapshots"][APIM.lower()]["diagnosticSettings"] = [
+        {
+            "name": "portal",
+            "workspaceId": WORKSPACE,
+            "categories": [],
+            "categoryGroups": ["allLogs"],
+        }
+    ]
+
+    values = Discovery(facts).run().azd_values
+    assert json.loads(values["APIM_DIAGNOSTIC_CATEGORIES"]) == []

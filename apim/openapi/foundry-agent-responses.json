@@ -2,8 +2,124 @@
   "openapi": "3.0.1",
   "info": {
     "title": "Foundry agent Responses (Method 6B)",
-    "description": "Placeholder. Milestone M5 adds the createResponse operation, POST /agents/{agentName}/responses (BUILD-SPEC 7.5).",
-    "version": "0.0.0"
+    "description": "One operation in front of a Foundry agent's Responses endpoint (BUILD-SPEC 7.5). APIM rewrites POST /agents/{agentName}/responses to {projectEndpoint}/agents/{agentName}/endpoint/protocols/openai/responses?api-version=v1. The caller authenticates with a Microsoft Entra token; no subscription key. Non-streaming only.",
+    "version": "1.0.0"
   },
-  "paths": {}
+  "paths": {
+    "/agents/{agentName}/responses": {
+      "post": {
+        "operationId": "createResponse",
+        "summary": "Send a message to the agent and get its response",
+        "parameters": [
+          {
+            "name": "agentName",
+            "in": "path",
+            "required": true,
+            "description": "Agent name. Must be in the gateway's allowed-agents list.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateResponseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent's response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Response"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Streaming was requested or the body isn't JSON."
+          },
+          "401": {
+            "description": "Missing or invalid token."
+          },
+          "404": {
+            "description": "The agent isn't in the allowed-agents list."
+          },
+          "429": {
+            "description": "The caller's token limit was reached."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateResponseRequest": {
+        "type": "object",
+        "required": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "description": "The user's message: a string, or an array of input items.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "previous_response_id": {
+            "type": "string",
+            "description": "The id of the previous response, to continue a multi-turn conversation."
+          },
+          "stream": {
+            "type": "boolean",
+            "description": "Must be false or omitted. The gateway rejects streaming so token counts are actual, not estimated."
+          }
+        },
+        "additionalProperties": true
+      },
+      "Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_text": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "input_tokens": {
+                "type": "integer"
+              },
+              "output_tokens": {
+                "type": "integer"
+              },
+              "total_tokens": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
 }

@@ -85,6 +85,9 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 | `roleAssignment` (with `role`) | `azd provision` (postprovision hook), from `modules/rbac.bicep` | Reused Foundry project, Application Insights or workspace |
 | `entraApplication` (with `displayName`, `appId`) | `scripts/05-entra-apps.ps1` | The tenant. Entra objects can't carry the `azd-env-name` tag, so the ledger (and the app tag `foundry-m365-method6b:<env>`) is how teardown finds them |
 | `entraAppRoleAssignment` | `scripts/05-entra-apps.ps1` | The assigned principal (the test user group, which is not owned, or an operator) |
+| `apimNamedValue`, `apimBackend`, `apimApi` | `azd provision` (postprovision hook), from `modules/apim-foundry-agent-api.bicep` | Reused APIM. The API's policy, operation and API diagnostics go with the API |
+| `apimLogger`, `apimDiagnostic` | `azd provision`, from `modules/apim-logging.bicep`, only when the reused APIM lacks them | Reused APIM |
+| `diagnosticSetting` | `azd provision`, from `modules/apim-logging.bicep` | Reused APIM (sends only categories no existing setting already sends to the workspace) |
 
 Role assignments that already exist are never redeclared: ARM rejects a second assignment of the
 same role to the same principal at the same scope. Discovery reads the assignments at each

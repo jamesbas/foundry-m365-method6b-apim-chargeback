@@ -77,3 +77,11 @@ param rbacApimAgentConsumer = readEnvironmentVariable('RBAC_APIM_AGENT_CONSUMER'
 param rbacApimMetricsPublisher = readEnvironmentVariable('RBAC_APIM_METRICS_PUBLISHER', 'notNeeded') == 'create'
 param rbacGroupAgentConsumer = readEnvironmentVariable('RBAC_GROUP_AGENT_CONSUMER', 'notNeeded') == 'create'
 param rbacOperatorPrincipalIds = json(readEnvironmentVariable('RBAC_OPERATOR_READER_IDS', '[]'))
+
+// foundry-agent API and logging (BUILD-SPEC 7.5, 7.6). ENTRA_GATEWAY_AUDIENCE comes from
+// scripts/05-entra-apps.ps1; the APIM_* logging values from discovery.
+param gatewayAudience = readEnvironmentVariable('ENTRA_GATEWAY_AUDIENCE', '')
+param apimAppInsightsLoggerName = readEnvironmentVariable('APIM_APPINSIGHTS_LOGGER_NAME', '')
+param apimCreateAzureMonitorLogger = readEnvironmentVariable('APIM_CREATE_AZUREMONITOR_LOGGER', 'true') == 'true'
+param apimCreateAzureMonitorDiagnostic = readEnvironmentVariable('APIM_CREATE_AZUREMONITOR_DIAGNOSTIC', 'true') == 'true'
+param apimDiagnosticCategories = json(readEnvironmentVariable('APIM_DIAGNOSTIC_CATEGORIES', '["GatewayLogs","GatewayLlmLogs"]'))

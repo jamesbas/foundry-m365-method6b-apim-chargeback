@@ -52,6 +52,9 @@ APIM_PRIVATE_DNS_ZONE = "privatelink.azure-api.net"
 ROLE_FOUNDRY_AGENT_CONSUMER = "eed3b665-ab3a-47b6-8f48-c9382fb1dad6"
 ROLE_MONITORING_METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
 ROLE_LOG_ANALYTICS_READER = "73c42c96-874c-492b-b04d-ab87d138a893"
+# Diagnostic setting categories for gateway and LLM logs (Learn: supported logs for
+# Microsoft.ApiManagement/service).
+APIM_LOG_CATEGORIES = ("GatewayLogs", "GatewayLlmLogs")
 REFERENCE_TABLES_FILE = Path(__file__).with_name("reference_tables.json")
 
 T_ACCOUNT = "microsoft.cognitiveservices/accounts"
@@ -1656,6 +1659,92 @@ class Discovery:
             )
         )
 
+    # ------------------------------------------------- APIM API and logging (BUILD-SPEC 7.5, 7.6)
+    def apim_logging(self) -> None:
+        """Reuse the loggers, diagnostic and diagnostic setting a reused APIM already has; add only
+        what's missing. A second setting that sends a category to the same workspace is rejected by
+        Azure Monitor, and a companion setting is never replaced."""
+        key, label = (
+            "apimLogging",
+            "APIM logging (loggers, diagnostics, gateway and LLM logs)",
+        )
+        if self.workspace is None or self.appinsights_res is None:
+            return
+        if self.apim_res is None and self.apim_path != "C":
+            return
+        workspace_id = str(self.workspace["id"])
+        ours = f"foundry-m365-method6b-{self.environment_name}"
+        snapshot: Json = {}
+        if self.apim_res is not None:
+            snapshot = (self.facts.get("apimSnapshots") or {}).get(
+                str(self.apim_res["id"]).lower(), {}
+            )
+        loggers = list(snapshot.get("loggerDetails") or [])
+        appi_logger = next(
+            (
+                str(lg.get("name"))
+                for lg in loggers
+                if same(lg.get("loggerType"), "applicationInsights")
+                and same(lg.get("resourceId"), self.appinsights_res["id"])
+            ),
+            "",
+        )
+        has_am_logger = any(same(lg.get("name"), "azuremonitor") for lg in loggers)
+        has_am_diag = "azuremonitor" in [
+            str(d).lower() for d in snapshot.get("diagnostics") or []
+        ]
+        others = [
+            s
+            for s in snapshot.get("diagnosticSettings") or []
+            if same(s.get("workspaceId"), workspace_id)
+            and not same(s.get("name"), ours)
+        ]
+        covered = {str(c) for s in others for c in s.get("categories") or []}
+        # The allLogs category group sends every category, including both of ours.
+        if any(
+            same(g, "allLogs") for s in others for g in s.get("categoryGroups") or []
+        ):
+            covered |= set(APIM_LOG_CATEGORIES)
+        needed = [c for c in APIM_LOG_CATEGORIES if c not in covered]
+        reused = [
+            what
+            for what, yes in (
+                (f"logger {appi_logger}", bool(appi_logger)),
+                ("azuremonitor logger", has_am_logger),
+                ("azuremonitor diagnostic", has_am_diag),
+                (
+                    f"setting for {', '.join(sorted(covered & set(APIM_LOG_CATEGORIES)))}",
+                    bool(covered & set(APIM_LOG_CATEGORIES)),
+                ),
+            )
+            if yes
+        ]
+        detail = f"Reuses {', '.join(reused)}. " if reused else ""
+        detail += (
+            f"Adds API diagnostics and a setting '{ours}' for {', '.join(needed)}."
+            if needed
+            else "Adds API diagnostics."
+        )
+        self.add(
+            Decision(
+                key,
+                label,
+                "create",
+                "new",
+                str(self.apim_res["id"]) if self.apim_res else "",
+                detail=detail + " modules/apim-logging.bicep (M5).",
+                owner="this repo",
+                azd={
+                    "APIM_APPINSIGHTS_LOGGER_NAME": appi_logger,
+                    "APIM_CREATE_AZUREMONITOR_LOGGER": str(not has_am_logger).lower(),
+                    "APIM_CREATE_AZUREMONITOR_DIAGNOSTIC": str(not has_am_diag).lower(),
+                    "APIM_DIAGNOSTIC_CATEGORIES": json.dumps(
+                        needed, separators=(",", ":")
+                    ),
+                },
+            )
+        )
+
     def pp_network(self) -> None:
         key, label = "ppNetwork", "Power Platform delegated VNets and subnets"
         region1, region2 = (
@@ -1950,6 +2039,7 @@ class Discovery:
             self.companion_kql,
             self.test_user_group,
             self.rbac,
+            self.apim_logging,
             self.pp_network,
             self.enterprise_policy,
             self.vnet_peerings,

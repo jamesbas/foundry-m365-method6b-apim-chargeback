@@ -1,0 +1,4 @@
+# Known false positives (gitleaks fingerprint format: commit:file:rule:line). Never add a real secret.
+# Built-in Azure role definition ID (Foundry Agent Consumer) in a test fixture, commit ea7117a (M4).
+# Later commits use the ROLE_* constants from scripts/lib/discovery.py instead.
+ea7117ac90ba4d84f0838e9cbaa11757c2cb51c2:tests/test_discovery.py:generic-api-key:685

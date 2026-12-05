@@ -51,3 +51,25 @@ def test_s2(
     addresses: list[str], connected: bool, http_status: int | None, status: str
 ) -> None:
     assert smoke.evaluate_s2(HOST, addresses, connected, http_status).status == status
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, '{"id": "resp_1", "output": []}', smoke.PASS),
+        (200, '{"output": []}', smoke.FAIL),  # no response id
+        (500, "boom", smoke.FAIL),
+        (None, "", smoke.CANNOT_RUN),  # can't connect: not in the VNet
+    ],
+)
+def test_s3(status: int | None, body: str, expected: str) -> None:
+    assert smoke.evaluate_s3(status, body).status == expected
+
+
+def test_s4_needs_401_401_404() -> None:
+    good = {"no-token": 401, "other-audience": 401, "not-allowed-agent": 404}
+    assert smoke.evaluate_s4(good).status == smoke.PASS
+    # A token for another audience must not get through.
+    assert smoke.evaluate_s4(good | {"other-audience": 200}).status == smoke.FAIL
+    assert smoke.evaluate_s4(good | {"not-allowed-agent": 401}).status == smoke.FAIL
+    assert smoke.evaluate_s4(good | {"no-token": None}).status == smoke.CANNOT_RUN

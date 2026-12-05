@@ -163,3 +163,68 @@ az role assignment list --assignee "$(azd env get-value APIM_PRINCIPAL_ID)" --sc
 
 Pass: a token is returned (an operator who isn't assigned gets AADSTS50105) and the role list
 includes Foundry Agent Consumer.
+
+## 5. Foundry agent API and policies (BUILD-SPEC 7.5, 7.6)
+
+**Agent (inside the VNet).** `20-ensure-agent.py` reuses `TARGET_AGENT_NAME` (or the project's
+only prompt agent) and creates a prompt agent on a reused model deployment only when there's
+none. It refuses a hosted agent. Then set the name on the laptop:
+
+```bash
+python3 scripts/20-ensure-agent.py --endpoint <FOUNDRY_PROJECT_ENDPOINT> [--agent <name>]
+azd env set TARGET_AGENT_NAME <name>          # on the laptop, as the script prints
+```
+
+**Provision (anywhere, with the operator's go-ahead).** Rerun discovery, then `azd provision`.
+The API is deployed once `TARGET_AGENT_NAME` and `ENTRA_GATEWAY_AUDIENCE` are set. On a reused
+APIM it adds only children, all recorded in the ledger:
+
+| Added | Notes |
+|---|---|
+| API `foundry-agent` (`/foundry-agent`, no subscription key) | HTTP API from `apim/openapi/foundry-agent-responses.json`; policy `apim/policies/foundry-agent.xml` |
+| Named values `foundry-agent-tenant-id`, `-audience`, `-allowed-agents`, `-tpm-per-user`, `-auth-mode` | Prefixed so they can't collide with a reused APIM's named values. No secrets |
+| Backend `foundry-agent-project` | The project endpoint, through Foundry's private endpoint |
+| API diagnostics `applicationinsights` and `azuremonitor` | 100% sampling, 0 body bytes, LLM logs on with no prompt or completion messages |
+| Diagnostic setting `foundry-m365-method6b-<env>` | Only for categories no existing setting already sends to the workspace. With the companion's APIM: `GatewayLlmLogs` only |
+
+Loggers and the service-level `azuremonitor` diagnostic are reused when the APIM has them, and
+created only when it doesn't (discovery decides).
+
+**Smoke tests S3 and S4 (inside the VNet).** As an operator assigned to the gateway app:
+
+```bash
+python3 scripts/25-smoke-gateway.py --tests S1,S3,S4 --host <APIM_GATEWAY_HOST> \
+    --expected <APIM_PRIVATE_IP> --agent <TARGET_AGENT_NAME> --scope <ENTRA_GATEWAY_SCOPE>
+```
+
+Pass: S3 returns 200 with a response id (and prints the `llm-token-limit` headers); S4 returns
+401 with no token, 401 with a token for Azure Resource Manager and 404 for an agent that isn't
+allowed. The scripts get tokens from `az login` (or `DefaultAzureCredential`). If you can't sign in
+on the jump box (for example a tenant policy blocks device code sign-in), pass short-lived tokens
+in `FOUNDRY_ACCESS_TOKEN`, `GATEWAY_ACCESS_TOKEN` and `OTHER_AUDIENCE_ACCESS_TOKEN` instead, for
+example as protected parameters of a managed run command. Never put them in a file or a log.
+
+**Check the logs (anywhere, within 15 minutes).**
+
+```kusto
+ApiManagementGatewayLogs
+| where ApiId == "foundry-agent"
+| project TimeGenerated, ResponseCode, CorrelationId, TraceRecords
+```
+
+The `gateway-call` trace carries `userOid` (from the validated token) and `agentName`; the
+`gateway-usage` trace carries `responseId`, `model`, `inputTokens` and `outputTokens`.
+`ApiManagementGatewayLlmLog` has `PromptTokens` and `CompletionTokens` for the same
+`CorrelationId`.
+
+**What M5 found (V1).** APIM has no ARM "language model API" type for an agent endpoint (the
+OpenAI-compatible import is a portal flow for chat completions), so `foundry-agent` is an HTTP API.
+On it, against the companion's Developer tier APIM:
+
+- `llm-token-limit` counts actual usage from the Responses `usage` section: the headers showed
+  364 tokens consumed per call and the remaining allowance falling per `userOid`.
+- `ApiManagementGatewayLlmLog` gets a row per call with the model and token counts, joined to the
+  gateway log on `CorrelationId`, and no message text. Rejected calls (401, 404) also get a row
+  with zero tokens; the KQL in M8 filters them out.
+- The outbound `gateway-usage` trace is kept as a second source and carries the response id
+  that links to Foundry traces (C4). Whether the counts cover an agent's tool loops is V2 (T5).

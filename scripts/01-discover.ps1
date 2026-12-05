@@ -163,14 +163,28 @@ foreach ($w in Select-Type 'microsoft.operationalinsights/workspaces') {
     $workspaceFunctions[$w['id'].ToLowerInvariant()] = @(@($saved) | Where-Object { $_ -and $_['functionAlias'] } | ForEach-Object { [string]$_['functionAlias'] } | Sort-Object)
 }
 
-Write-Step 'APIM before snapshot (APIs, loggers, diagnostics)'
+Write-Step 'APIM before snapshot (APIs, loggers, diagnostics, diagnostic settings)'
 $apimSnapshots = @{}
 foreach ($s in Select-Type 'microsoft.apimanagement/service') {
     $snapshot = @{}
     foreach ($child in 'apis', 'loggers', 'diagnostics') {
         $list = Get-AzJson @('rest', '--method', 'get', '--url', "https://management.azure.com$($s['id'])/$($child)?api-version=$ApiVersionApim")
         $snapshot[$(if ($child -eq 'apis') { 'apiIds' } else { $child })] = @(if ($list) { @($list['value']) | ForEach-Object { [string]$_['name'] } | Sort-Object })
+        if ($child -eq 'loggers' -and $list) {
+            # Only type and target: logger credentials are never read into the facts.
+            $snapshot['loggerDetails'] = @(@($list['value']) | ForEach-Object { @{ name = [string]$_['name']; loggerType = [string]$_['properties']['loggerType']; resourceId = [string]$_['properties']['resourceId'] } })
+        }
     }
+    $settings = Get-AzJson @('monitor', 'diagnostic-settings', 'list', '--resource', $s['id'])
+    # A setting can name categories or category groups (allLogs, audit); keep both.
+    $snapshot['diagnosticSettings'] = @(@($settings) | Where-Object { $_ } | ForEach-Object {
+        @{
+            name           = [string]$_['name']
+            workspaceId    = [string]$_['workspaceId']
+            categories     = @(@($_['logs']) | Where-Object { $_ -and $_['enabled'] -and $_['category'] } | ForEach-Object { [string]$_['category'] })
+            categoryGroups = @(@($_['logs']) | Where-Object { $_ -and $_['enabled'] -and $_['categoryGroup'] } | ForEach-Object { [string]$_['categoryGroup'] })
+        }
+        })
     $apimSnapshots[$s['id'].ToLowerInvariant()] = $snapshot
 }
 

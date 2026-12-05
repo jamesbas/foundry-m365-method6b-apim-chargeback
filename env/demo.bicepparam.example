@@ -64,3 +64,9 @@ param rbacApimAgentConsumer = false
 param rbacApimMetricsPublisher = false
 param rbacGroupAgentConsumer = false
 param rbacOperatorPrincipalIds = []
+
+param gatewayAudience = '<from scripts/05-entra-apps.ps1: ENTRA_GATEWAY_AUDIENCE>'
+param apimAppInsightsLoggerName = '<from discovery: APIM_APPINSIGHTS_LOGGER_NAME, or empty to create one>'
+param apimCreateAzureMonitorLogger = false
+param apimCreateAzureMonitorDiagnostic = false
+param apimDiagnosticCategories = ['GatewayLlmLogs']

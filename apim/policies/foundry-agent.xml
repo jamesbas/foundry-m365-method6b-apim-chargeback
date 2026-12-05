@@ -1,16 +1,111 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- foundry-agent API policy (BUILD-SPEC 7.5). Placeholder: a pass-through policy until
-     milestone M5 adds validate-jwt, trace, llm-token-limit and the backend rewrite, each checked
-     against Microsoft Learn. -->
+<!-- foundry-agent API policy (BUILD-SPEC 7.5). Every element and attribute is from its Microsoft
+     Learn policy reference: validate-azure-ad-token (Learn recommends it over validate-jwt for
+     Microsoft Entra tokens), set-variable, choose, return-response, trace, llm-token-limit,
+     authentication-managed-identity, set-backend-service and rewrite-uri.
+
+     - The user ID used for chargeback (userOid) comes only from the validated token, never from a
+       header the caller can set. It goes in trace records and is the llm-token-limit counter key;
+       it is never a metric dimension.
+     - Named values (modules/apim-foundry-agent-api.bicep), prefixed so they can't collide with
+       named values already on a reused APIM: foundry-agent-tenant-id, -audience, -allowed-agents,
+       -tpm-per-user, -auth-mode. No secrets.
+     - 404 for an agent that isn't in foundry-agent-allowed-agents, so the gateway can't reach
+       other agents in the project. 400 for streaming or a body that isn't JSON: token counts must
+       be actual, not estimated (llm-token-limit with stream: true always estimates).
+     - Trace metadata values are never empty: an empty value fails the request with HTTP 500
+       (companion repo, M12), so every value has a default.
+     - gatewayAudience: APIM calls Foundry as its managed identity (Foundry Agent Consumer on the
+       project); the caller's token is replaced. userPassthrough: the caller's https://ai.azure.com
+       token is forwarded and Foundry authorizes the user (V6).
+     - Outbound fallback for C3 (V1): reads id, model and usage from the JSON response and writes a
+       second trace record. Never the output text. Bodies aren't logged (API diagnostics: 0 bytes).
+     - modules/apim-foundry-agent-api.bicep adds token-quota and token-quota-period to
+       llm-token-limit when tokenQuotaPerUser > 0, by inserting them before the
+       estimate-prompt-tokens attribute, which therefore appears exactly once in this file. -->
 <policies>
   <inbound>
     <base />
+    <validate-azure-ad-token tenant-id="{{foundry-agent-tenant-id}}" header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="Unauthorized. The access token is missing or invalid." output-token-variable-name="jwt">
+      <audiences>
+        <audience>{{foundry-agent-audience}}</audience>
+      </audiences>
+    </validate-azure-ad-token>
+    <set-variable name="userOid" value="@(((Jwt)context.Variables[&quot;jwt&quot;]).Claims.GetValueOrDefault(&quot;oid&quot;, &quot;unknown&quot;))" />
+    <set-variable name="agentName" value="@(context.Request.MatchedParameters[&quot;agentName&quot;].ToLowerInvariant())" />
+    <set-variable name="agentAllowed" value="@(&quot;{{foundry-agent-allowed-agents}}&quot;.Split(',').Select(a =&gt; a.Trim().ToLowerInvariant()).Contains((string)context.Variables[&quot;agentName&quot;]))" />
+    <set-variable name="badRequest" value="@{
+      try {
+        var body = context.Request.Body.As&lt;JObject&gt;(preserveContent: true);
+        return body == null || body.Value&lt;bool?&gt;(&quot;stream&quot;) == true;
+      } catch {
+        return true;
+      }
+    }" />
+    <choose>
+      <when condition="@(!(bool)context.Variables[&quot;agentAllowed&quot;])">
+        <return-response>
+          <set-status code="404" reason="Not Found" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-body>{"error":{"code":"agent_not_found","message":"This agent isn't available through the gateway."}}</set-body>
+        </return-response>
+      </when>
+      <when condition="@((bool)context.Variables[&quot;badRequest&quot;])">
+        <return-response>
+          <set-status code="400" reason="Bad Request" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-body>{"error":{"code":"invalid_request","message":"Send a JSON body without stream: true. The gateway doesn't support streaming."}}</set-body>
+        </return-response>
+      </when>
+    </choose>
+    <trace source="foundry-agent-gateway" severity="information">
+      <message>gateway-call</message>
+      <metadata name="userOid" value="@((string)context.Variables[&quot;userOid&quot;])" />
+      <metadata name="agentName" value="@((string)context.Variables[&quot;agentName&quot;])" />
+      <metadata name="authMode" value="{{foundry-agent-auth-mode}}" />
+    </trace>
+    <llm-token-limit counter-key="@((string)context.Variables[&quot;userOid&quot;])" tokens-per-minute="{{foundry-agent-tpm-per-user}}" estimate-prompt-tokens="false" remaining-tokens-header-name="x-ratelimit-remaining-tokens" tokens-consumed-header-name="x-ratelimit-consumed-tokens" />
+    <choose>
+      <when condition="@(&quot;{{foundry-agent-auth-mode}}&quot; == &quot;gatewayAudience&quot;)">
+        <authentication-managed-identity resource="https://ai.azure.com" />
+      </when>
+    </choose>
+    <set-backend-service backend-id="foundry-agent-project" />
+    <rewrite-uri template="/agents/{agentName}/endpoint/protocols/openai/responses?api-version=v1" copy-unmatched-params="false" />
   </inbound>
   <backend>
     <base />
   </backend>
   <outbound>
     <base />
+    <choose>
+      <when condition="@(context.Response.StatusCode == 200)">
+        <set-variable name="responseId" value="@{
+          try { return (string)context.Response.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;id&quot;] ?? &quot;unknown&quot;; } catch { return &quot;unknown&quot;; }
+        }" />
+        <set-variable name="responseModel" value="@{
+          try { return (string)context.Response.Body.As&lt;JObject&gt;(preserveContent: true)[&quot;model&quot;] ?? &quot;unknown&quot;; } catch { return &quot;unknown&quot;; }
+        }" />
+        <set-variable name="inputTokens" value="@{
+          try { return ((int?)context.Response.Body.As&lt;JObject&gt;(preserveContent: true).SelectToken(&quot;usage.input_tokens&quot;) ?? 0).ToString(); } catch { return &quot;0&quot;; }
+        }" />
+        <set-variable name="outputTokens" value="@{
+          try { return ((int?)context.Response.Body.As&lt;JObject&gt;(preserveContent: true).SelectToken(&quot;usage.output_tokens&quot;) ?? 0).ToString(); } catch { return &quot;0&quot;; }
+        }" />
+        <trace source="foundry-agent-gateway" severity="information">
+          <message>gateway-usage</message>
+          <metadata name="userOid" value="@((string)context.Variables[&quot;userOid&quot;])" />
+          <metadata name="agentName" value="@((string)context.Variables[&quot;agentName&quot;])" />
+          <metadata name="responseId" value="@((string)context.Variables[&quot;responseId&quot;])" />
+          <metadata name="model" value="@((string)context.Variables[&quot;responseModel&quot;])" />
+          <metadata name="inputTokens" value="@((string)context.Variables[&quot;inputTokens&quot;])" />
+          <metadata name="outputTokens" value="@((string)context.Variables[&quot;outputTokens&quot;])" />
+        </trace>
+      </when>
+    </choose>
   </outbound>
   <on-error>
     <base />
