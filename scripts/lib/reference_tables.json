@@ -1,0 +1,48 @@
+{
+  "_comment": "Reference table schemas (BUILD-SPEC 4.2 and 9.2), the same as the companion repo's infra/modules/custom-tables.bicep. Discovery reuses a table only if its columns match; custom-tables.bicep creates missing ones from this file.",
+  "tables": [
+    {
+      "name": "ModelPricing_CL",
+      "columns": [
+        { "name": "TimeGenerated", "type": "datetime" },
+        { "name": "ModelPrefix", "type": "string" },
+        { "name": "DeploymentType", "type": "string" },
+        { "name": "InputPer1M", "type": "real" },
+        { "name": "CachedInputPer1M", "type": "real" },
+        { "name": "OutputPer1M", "type": "real" },
+        { "name": "Currency", "type": "string" },
+        { "name": "EffectiveFrom", "type": "datetime" },
+        { "name": "Source", "type": "string" },
+        { "name": "LongContextThreshold", "type": "long" },
+        { "name": "LongInputPer1M", "type": "real" },
+        { "name": "LongCachedInputPer1M", "type": "real" },
+        { "name": "LongOutputPer1M", "type": "real" }
+      ]
+    },
+    {
+      "name": "UserDirectory_CL",
+      "columns": [
+        { "name": "TimeGenerated", "type": "datetime" },
+        { "name": "UserId", "type": "string" },
+        { "name": "UserUpn", "type": "string" },
+        { "name": "Department", "type": "string" },
+        { "name": "CostCenter", "type": "string" },
+        { "name": "Source", "type": "string" }
+      ]
+    },
+    {
+      "name": "AgentsUsageReport_CL",
+      "columns": [
+        { "name": "TimeGenerated", "type": "datetime" },
+        { "name": "ReportRefreshDate", "type": "datetime" },
+        { "name": "ReportPeriod", "type": "string" },
+        { "name": "UserUpn", "type": "string" },
+        { "name": "AgentName", "type": "string" },
+        { "name": "AgentId", "type": "string" },
+        { "name": "LastActivityDate", "type": "datetime" },
+        { "name": "ActivityCount", "type": "long" },
+        { "name": "RawRow", "type": "dynamic" }
+      ]
+    }
+  ]
+}

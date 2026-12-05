@@ -1,4 +1,505 @@
-"""Discovery decision-table and reuse-ledger tests (BUILD-SPEC 4 and 15).
+"""Discovery decision table and reuse ledger tests (BUILD-SPEC 4, 7.2, 7.4 and 15).
 
-Placeholder. Milestone M1 adds fixture-based tests with no Azure calls.
+Fixtures are synthetic facts documents shaped like 01-discover.ps1 output; no Azure calls.
 """
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+import pytest
+
+from scripts.lib.discovery import (
+    COMPANION_DEMO_TAG,
+    Discovery,
+    Result,
+    build_ledger,
+    load_reference_tables,
+    main,
+)
+
+SUB = "/subscriptions/00000000-0000-0000-0000-000000000000"
+RG = f"{SUB}/resourceGroups/rg-demo"
+NET = f"{RG}/providers/Microsoft.Network"
+ACCOUNT = f"{RG}/providers/Microsoft.CognitiveServices/accounts/acct1"
+PROJECT = f"{ACCOUNT}/projects/proj1"
+FOUNDRY_VNET = f"{NET}/virtualNetworks/vnet-foundry"
+JUMP_VNET = f"{NET}/virtualNetworks/vnet-jump"
+WORKSPACE = f"{RG}/providers/Microsoft.OperationalInsights/workspaces/law1"
+APPI = f"{RG}/providers/Microsoft.Insights/components/appi1"
+PLS = f"{RG}/providers/Microsoft.Insights/privateLinkScopes/pls1"
+APIM = f"{RG}/providers/Microsoft.ApiManagement/service/apim1"
+PE = f"{NET}/privateEndpoints/acct1-pe"
+VM = f"{RG}/providers/Microsoft.Compute/virtualMachines/vm-jump"
+NIC = f"{NET}/networkInterfaces/nic-jump"
+GROUP = "group-object-id"
+ZONES = (
+    "privatelink.services.ai.azure.com",
+    "privatelink.cognitiveservices.azure.com",
+    "privatelink.openai.azure.com",
+)
+TAGS = {"demo": COMPANION_DEMO_TAG}
+
+
+def res(rid: str, rtype: str, location: str = "eastus", **extra: Any) -> dict[str, Any]:
+    name = "/".join(rid.split("/")[8::2]) if "/projects/" in rid else rid.split("/")[-1]
+    return {
+        "id": rid,
+        "name": name,
+        "type": rtype,
+        "location": location,
+        "tags": TAGS,
+        **extra,
+    }
+
+
+def peering(name: str, remote: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "properties": {
+            "remoteVirtualNetwork": {"id": remote},
+            "peeringState": "Connected",
+        },
+    }
+
+
+def vnet(
+    rid: str, location: str, prefix: str, peer: str, subnets: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return res(
+        rid,
+        "microsoft.network/virtualnetworks",
+        location,
+        properties={
+            "addressSpace": {"addressPrefixes": [prefix]},
+            "subnets": subnets,
+            "virtualNetworkPeerings": [peering(f"to-{peer.split('/')[-1]}", peer)],
+        },
+    )
+
+
+def apim_resource(
+    vnet_type: str = "Internal", sku: str = "Developer"
+) -> dict[str, Any]:
+    network = (
+        {"subnetResourceId": f"{JUMP_VNET}/subnets/apim-subnet"}
+        if vnet_type == "Internal"
+        else None
+    )
+    return res(
+        APIM,
+        "microsoft.apimanagement/service",
+        "eastus2",
+        sku={"name": sku},
+        properties={
+            "virtualNetworkType": vnet_type,
+            "publicNetworkAccess": "Enabled",
+            "gatewayUrl": "https://apim1.azure-api.net",
+            "virtualNetworkConfiguration": network,
+        },
+    )
+
+
+def table_facts(columns_override: dict[str, Any] | None = None) -> dict[str, Any]:
+    tables = {t["name"]: t["columns"] for t in load_reference_tables()}
+    tables.update(columns_override or {})
+    return {WORKSPACE.lower(): tables}
+
+
+@pytest.fixture
+def facts() -> dict[str, Any]:
+    """The companion's estate (Method 2 through its M12) as discovery sees it from a laptop."""
+    account = res(
+        ACCOUNT,
+        "microsoft.cognitiveservices/accounts",
+        kind="AIServices",
+        properties={
+            "publicNetworkAccess": "Disabled",
+            "privateEndpointConnections": [
+                {
+                    "properties": {
+                        "privateLinkServiceConnectionState": {"status": "Approved"}
+                    }
+                }
+            ],
+            "networkInjections": [
+                {
+                    "scenario": "agent",
+                    "subnetArmId": f"{FOUNDRY_VNET}/subnets/snet-agents",
+                }
+            ],
+        },
+    )
+    pe = res(
+        PE,
+        "microsoft.network/privateendpoints",
+        properties={
+            "subnet": {"id": f"{FOUNDRY_VNET}/subnets/pe-subnet"},
+            "privateLinkServiceConnections": [
+                {"properties": {"privateLinkServiceId": ACCOUNT}}
+            ],
+        },
+    )
+    vm = res(
+        VM,
+        "microsoft.compute/virtualmachines",
+        "eastus2",
+        properties={"networkProfile": {"networkInterfaces": [{"id": NIC}]}},
+    )
+    nic = res(
+        NIC,
+        "microsoft.network/networkinterfaces",
+        "eastus2",
+        properties={
+            "ipConfigurations": [
+                {
+                    "properties": {
+                        "subnet": {"id": f"{JUMP_VNET}/subnets/jumpbox-subnet"}
+                    }
+                }
+            ]
+        },
+    )
+    resources = [
+        account,
+        res(
+            PROJECT, "microsoft.cognitiveservices/accounts/projects", kind="AIServices"
+        ),
+        vnet(
+            FOUNDRY_VNET,
+            "eastus",
+            "192.168.0.0/16",
+            JUMP_VNET,
+            [{"id": f"{FOUNDRY_VNET}/subnets/pe-subnet"}],
+        ),
+        vnet(
+            JUMP_VNET,
+            "eastus2",
+            "10.250.0.0/24",
+            FOUNDRY_VNET,
+            [{"id": f"{JUMP_VNET}/subnets/apim-subnet"}],
+        ),
+        pe,
+        vm,
+        nic,
+        res(f"{NET}/bastionHosts/bas1", "microsoft.network/bastionhosts", "eastus2"),
+        res(
+            WORKSPACE,
+            "microsoft.operationalinsights/workspaces",
+            properties={"publicNetworkAccessForQuery": "Enabled"},
+        ),
+        res(
+            APPI,
+            "microsoft.insights/components",
+            properties={"WorkspaceResourceId": WORKSPACE},
+        ),
+        res(PLS, "microsoft.insights/privatelinkscopes", "global"),
+        apim_resource(),
+    ]
+    for zone in ZONES:
+        zone_id = f"{NET}/privateDnsZones/{zone}"
+        resources.append(res(zone_id, "microsoft.network/privatednszones", "global"))
+        resources.append(
+            res(
+                f"{zone_id}/virtualNetworkLinks/link-foundry",
+                "microsoft.network/privatednszones/virtualnetworklinks",
+                "global",
+            )
+        )
+    return {
+        "schemaVersion": 1,
+        "environmentName": "env6b",
+        "subscriptionId": SUB.split("/")[-1],
+        "resourceGroup": "rg-demo",
+        "resourceGroupExists": True,
+        "parameters": {
+            "namePrefix": "fm6b",
+            "ppRegion1": "eastus",
+            "ppRegion2": "westus",
+            "ppVnet1Prefix": "10.251.0.0/24",
+            "ppVnet2Prefix": "10.252.0.0/24",
+            "deployJumpbox": False,
+        },
+        "overrides": {},
+        "companion": {
+            "FOUNDRY_ACCOUNT_NAME": "acct1",
+            "FOUNDRY_PROJECT_NAME": "proj1",
+            "FOUNDRY_MODEL_DEPLOYMENT_NAMES": "model-a,model-b",
+            "VNET_ID": FOUNDRY_VNET,
+            "PE_SUBNET_ID": f"{FOUNDRY_VNET}/subnets/pe-subnet",
+            "LOG_ANALYTICS_WORKSPACE_ID": WORKSPACE,
+            "APPLICATIONINSIGHTS_ID": APPI,
+            "PRIVATE_LINK_SCOPE_ID": PLS,
+            "APIM_NAME": "apim1",
+            "JUMPBOX_VM_NAME": "vm-jump",
+            "JUMPBOX_VNET_ID": JUMP_VNET,
+            "BASTION_NAME": "bas1",
+            "TEST_USER_GROUP_ID": GROUP,
+        },
+        "resources": resources,
+        "subscriptionVnets": [
+            {
+                "id": JUMP_VNET,
+                "name": "vnet-jump",
+                "addressPrefixes": ["10.250.0.0/24"],
+                "peerings": [peering("p", FOUNDRY_VNET)],
+            },
+            {
+                "id": FOUNDRY_VNET,
+                "name": "vnet-foundry",
+                "addressPrefixes": ["192.168.0.0/16"],
+                "peerings": [peering("p", JUMP_VNET)],
+            },
+        ],
+        "modelDeployments": {
+            ACCOUNT.lower(): [
+                {"name": "model-a", "provisioningState": "Succeeded", "capacity": 30},
+                {"name": "model-b", "provisioningState": "Succeeded", "capacity": 30},
+            ]
+        },
+        "projectConnections": {
+            PROJECT.lower(): [{"name": "appinsights", "category": "AppInsights"}]
+        },
+        "privateEndpointDnsZones": {
+            PE.lower(): [
+                {"zoneId": f"{NET}/privateDnsZones/{z}", "recordSets": 1} for z in ZONES
+            ]
+        },
+        "workspaceTables": table_facts(),
+        "workspaceFunctions": {WORKSPACE.lower(): ["fn_Chargeback", "fn_FoundrySpans"]},
+        "apimSnapshots": {
+            APIM.lower(): {
+                "apiIds": ["echo-api"],
+                "loggers": ["appinsights"],
+                "diagnostics": [],
+            }
+        },
+        "groups": {GROUP: True},
+        "entraApps": {"fm6b-6b-gateway": [], "fm6b-6b-connector": []},
+        "agents": {
+            "reachable": False,
+            "message": "Run this from inside the VNet (jump box, VPN or ExpressRoute)",
+        },
+    }
+
+
+def decisions(result: Result) -> dict[str, str]:
+    return {d.key: d.decision for d in result.decisions}
+
+
+def test_companion_estate_is_reused_with_path_a(facts: dict[str, Any]) -> None:
+    result = Discovery(facts).run()
+
+    got = decisions(result)
+    assert not result.stopped, [
+        (d.key, d.detail) for d in result.decisions if d.decision == "stop"
+    ]
+    reused = (
+        "foundryAccount",
+        "foundryProject",
+        "modelDeployments",
+        "foundryVnet",
+        *(f"dnsZone:{z}" for z in ZONES),
+        "jumpbox",
+        "logAnalytics",
+        "appInsights",
+        "privateLinkScope",
+        "apim",
+        "table:ModelPricing_CL",
+        "companionKql",
+        "testUserGroup",
+    )
+    assert {k: got[k] for k in reused} == dict.fromkeys(reused, "reuse")
+    created = (
+        "ppNetwork",
+        "enterprisePolicy",
+        "vnetPeerings",
+        "entraApp:gateway",
+        "entraApp:connector",
+        "workbook",
+    )
+    assert {k: got[k] for k in created} == dict.fromkeys(created, "create")
+    assert got["foundryAgent"] == "skip"
+    values = result.azd_values
+    assert values["APIM_PATH"] == "A"
+    assert values["GATEWAY_VNET_ID"] == JUMP_VNET
+    assert values["APIM_GATEWAY_HOST"] == "apim1.azure-api.net"
+    assert (
+        values["FOUNDRY_PROJECT_ENDPOINT"]
+        == "https://acct1.services.ai.azure.com/api/projects/proj1"
+    )
+    assert json.loads(values["REQUIRED_MODEL_DEPLOYMENTS"]) == [
+        {"name": "model-a", "exists": True},
+        {"name": "model-b", "exists": True},
+    ]
+
+
+def test_override_wins_and_a_missing_override_stops(facts: dict[str, Any]) -> None:
+    other = copy.deepcopy(facts["resources"][0])
+    other.update(id=ACCOUNT.replace("acct1", "acct2"), name="acct2", tags={})
+    facts["resources"].append(other)
+    facts["overrides"] = {"FOUNDRY_ACCOUNT_NAME": "acct2"}
+    account = Discovery(facts).run().get("foundryAccount")
+    assert account is not None
+    assert (account.decision, account.source, account.name) == (
+        "reuse",
+        "override",
+        "acct2",
+    )
+
+    facts["overrides"] = {"FOUNDRY_ACCOUNT_NAME": "nope"}
+    account = Discovery(facts).run().get("foundryAccount")
+    assert account is not None and account.decision == "stop"
+
+
+def test_more_than_one_candidate_stops_and_names_them(facts: dict[str, Any]) -> None:
+    facts["companion"] = {}
+    second = copy.deepcopy(next(r for r in facts["resources"] if r["id"] == APIM))
+    second.update(id=APIM.replace("apim1", "apim2"), name="apim2")
+    facts["resources"].append(second)
+
+    apim = Discovery(facts).run().get("apim")
+    assert apim is not None and apim.decision == "stop"
+    assert "apim1, apim2" in apim.detail and "APIM_NAME" in apim.detail
+
+
+def test_unfit_foundry_stops_unless_create_is_allowed(facts: dict[str, Any]) -> None:
+    facts["resources"][0]["properties"]["publicNetworkAccess"] = "Enabled"
+
+    result = Discovery(facts).run()
+    assert result.stopped and decisions(result)["foundryAccount"] == "stop"
+
+    got = decisions(Discovery(facts, allow_create_on_unfit=True).run())
+    assert (got["foundryAccount"], got["foundryProject"]) == ("create", "create")
+
+
+@pytest.mark.parametrize(
+    ("vnet_type", "sku", "expected"),
+    [
+        ("Internal", "Developer", ("A", "reuse")),
+        ("None", "StandardV2", ("B", "reuse")),
+        ("External", "Premium", ("", "stop")),
+        ("None", "BasicV2", ("", "stop")),
+    ],
+)
+def test_apim_path(
+    facts: dict[str, Any], vnet_type: str, sku: str, expected: tuple[str, str]
+) -> None:
+    facts["resources"] = [r for r in facts["resources"] if r["id"] != APIM] + [
+        apim_resource(vnet_type, sku)
+    ]
+
+    result = Discovery(facts).run()
+    assert (result.apim_path, decisions(result)["apim"]) == expected
+
+
+def test_no_apim_means_path_c(facts: dict[str, Any]) -> None:
+    facts["resources"] = [r for r in facts["resources"] if r["id"] != APIM]
+    facts["companion"].pop("APIM_NAME")
+
+    result = Discovery(facts).run()
+    assert (result.apim_path, decisions(result)["apim"]) == ("C", "create")
+
+
+def test_delegated_prefix_overlapping_the_jumpbox_vnet_stops(
+    facts: dict[str, Any],
+) -> None:
+    facts["parameters"]["ppVnet1Prefix"] = "10.250.0.128/25"
+
+    network = Discovery(facts).run().get("ppNetwork")
+    assert network is not None and network.decision == "stop"
+    assert "ppVnet1Prefix" in network.detail and "vnet-jump" in network.detail
+
+
+def test_reference_tables_mismatch_stops_and_missing_is_created(
+    facts: dict[str, Any],
+) -> None:
+    facts["workspaceTables"] = table_facts(
+        {
+            "UserDirectory_CL": [{"name": "UserId", "type": "string"}],
+            "AgentsUsageReport_CL": None,
+        }
+    )
+
+    got = decisions(Discovery(facts).run())
+    assert got["table:ModelPricing_CL"] == "reuse"
+    assert got["table:UserDirectory_CL"] == "stop"
+    assert got["table:AgentsUsageReport_CL"] == "create"
+
+
+def test_agents_from_the_vnet(facts: dict[str, Any]) -> None:
+    facts["agents"] = {
+        "reachable": True,
+        "items": [
+            {"name": "prompt1", "kind": "prompt", "model": "model-b"},
+            {"name": "hosted1", "kind": "hosted"},
+        ],
+    }
+    result = Discovery(facts).run()
+    assert result.azd_values["TARGET_AGENT_NAME"] == "prompt1"
+    assert json.loads(result.azd_values["REQUIRED_MODEL_DEPLOYMENTS"]) == [
+        {"name": "model-b", "exists": True}
+    ]
+
+    facts["agents"]["items"].append({"name": "prompt2", "kind": "prompt"})
+    assert decisions(Discovery(facts).run())["foundryAgent"] == "stop"
+
+
+def test_rerun_gives_an_identical_ledger_and_keeps_snapshots_and_children(
+    facts: dict[str, Any],
+) -> None:
+    first = Discovery(facts).run()
+    ledger = build_ledger(first, None, "env6b")
+    ledger["children"] = [
+        {
+            "parentResourceId": APIM,
+            "childId": f"{APIM}/apis/foundry-agent",
+            "type": "api",
+        }
+    ]
+
+    # Second run: azd now holds what discovery wrote, and a later milestone added an API to APIM.
+    facts["overrides"] = dict(first.azd_values)
+    facts["apimSnapshots"][APIM.lower()]["apiIds"].append("foundry-agent")
+    second = Discovery(facts, ledger).run()
+
+    assert [d.source for d in second.decisions] == [d.source for d in first.decisions]
+    assert build_ledger(second, ledger, "env6b") == ledger
+
+
+def test_an_operator_change_to_a_written_value_is_an_override(
+    facts: dict[str, Any],
+) -> None:
+    first = Discovery(facts).run()
+    ledger = build_ledger(first, None, "env6b")
+    facts["overrides"] = {**first.azd_values, "APIM_NAME": "apim-other"}
+
+    apim = Discovery(facts, ledger).run().get("apim")
+    assert apim is not None and (apim.decision, apim.source) == ("stop", "override")
+
+
+def test_cli_writes_nothing_when_discovery_stops(
+    facts: dict[str, Any], tmp_path: Any
+) -> None:
+    facts["resourceGroupExists"] = False
+    (tmp_path / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
+    ledger = tmp_path / "ledger.json"
+    result = tmp_path / "result.json"
+
+    assert (
+        main(
+            [
+                "--facts",
+                str(tmp_path / "facts.json"),
+                "--ledger",
+                str(ledger),
+                "--result",
+                str(result),
+            ]
+        )
+        == 2
+    )
+    assert not ledger.exists()
+    assert json.loads(result.read_text(encoding="utf-8"))["azdValues"] == {}

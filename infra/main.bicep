@@ -110,7 +110,42 @@ param enableModelGateway bool = false
 @description('Log Analytics retention in days. Only used if the workspace is created here; a reused workspace keeps its own.')
 param logRetentionDays int = 30
 
+@description('Reused Log Analytics workspace resource ID, from discovery. Empty means create (modules/observability.bicep).')
+param logAnalyticsWorkspaceId string = ''
+
+@description('Reused Application Insights resource ID, from discovery. Empty means create.')
+param applicationInsightsId string = ''
+
 var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
 
 // Only on resources this repo creates; never on reused resources (BUILD-SPEC 4.3, 6.1).
 var tags = { 'azd-env-name': environmentName, demo: 'foundry-m365-method6b' }
+
+// Reused resources live in the companion's resource group when it differs (BUILD-SPEC 6).
+var reuseResourceGroupName = empty(companionResourceGroup) ? resourceGroup().name : companionResourceGroup
+
+// Names, IDs and endpoints of the reused resources (BUILD-SPEC 7.1). Deployed only when discovery
+// found the Foundry account and project; nothing in it creates or changes a resource.
+module existingRefs 'modules/existing-refs.bicep' = if (!empty(foundryAccountName) && !empty(foundryProjectName)) {
+  name: 'existing-refs-${resourceToken}'
+  scope: resourceGroup(reuseResourceGroupName)
+  params: {
+    foundryAccountName: foundryAccountName
+    foundryProjectName: foundryProjectName
+    logAnalyticsWorkspaceName: empty(logAnalyticsWorkspaceId) ? '' : last(split(logAnalyticsWorkspaceId, '/'))
+    applicationInsightsName: empty(applicationInsightsId) ? '' : last(split(applicationInsightsId, '/'))
+    apimName: apimName
+  }
+}
+
+// Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
+// a provision writes back what discovery wrote. Never output secrets or connection strings.
+output APIM_PATH string = apimPath
+output TARGET_AGENT_NAME string = targetAgentName
+output FOUNDRY_PROJECT_ENDPOINT string = existingRefs.?outputs.foundryProjectEndpoint ?? ''
+output LOG_ANALYTICS_WORKSPACE_ID string = existingRefs.?outputs.logAnalyticsWorkspaceId ?? logAnalyticsWorkspaceId
+output LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID string = existingRefs.?outputs.logAnalyticsCustomerId ?? ''
+output APPLICATIONINSIGHTS_ID string = existingRefs.?outputs.applicationInsightsId ?? applicationInsightsId
+output APIM_NAME string = apimName
+output APIM_GATEWAY_HOST string = existingRefs.?outputs.apimGatewayHost ?? ''
+output APIM_PRINCIPAL_ID string = existingRefs.?outputs.apimPrincipalId ?? ''

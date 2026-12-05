@@ -47,3 +47,6 @@ param deployJumpbox = bool(readEnvironmentVariable('DEPLOY_JUMPBOX', 'false'))
 param enableModelGateway = bool(readEnvironmentVariable('ENABLE_MODEL_GATEWAY', 'false'))
 // Only used if the workspace is created here (BUILD-SPEC 6: "inherited").
 param logRetentionDays = int(readEnvironmentVariable('LOG_RETENTION_DAYS', '30'))
+// Reused observability, from discovery. Empty means create.
+param logAnalyticsWorkspaceId = readEnvironmentVariable('LOG_ANALYTICS_WORKSPACE_ID', '')
+param applicationInsightsId = readEnvironmentVariable('APPLICATIONINSIGHTS_ID', '')

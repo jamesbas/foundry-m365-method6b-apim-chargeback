@@ -9,11 +9,29 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** milestone M0 (scaffold). Nothing is deployed yet. The full README follows
+> **Status:** milestone M1 (discover and reuse). Nothing is deployed yet. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
 ([docs/reuse-and-ownership.md](docs/reuse-and-ownership.md)).
+
+## Quick start (so far)
+
+1. Point the azd environment at the existing resource group and the companion repo:
+   `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_LOCATION`, `COMPANION_REPO_PATH` and
+   `COMPANION_ENV_NAME` (`azd env set`).
+2. `./scripts/00-check-prereqs.ps1` (add `-SkipPowerPlatform` until the pac CLI and
+   `POWER_PLATFORM_ENVIRONMENT_ID` are set up).
+3. `./scripts/01-discover.ps1`, from the jump box to include the Foundry agent. Review the reuse
+   table.
+
+## What's automated vs manual (so far)
+
+| Step | Automated | Manual | Notes |
+|---|---|---|---|
+| Choose the deployment target and companion environment | | Yes | azd values (BUILD-SPEC 6.1) |
+| Check prerequisites | Yes (script 00) | Register missing resource providers | Read-only |
+| Discover and decide reuse vs create | Yes (script 01) | Review the table | Jump box for the agent row |
 
 ## License
 

@@ -41,3 +41,5 @@ param operatorPrincipalIds = []
 param deployJumpbox = false
 param enableModelGateway = false
 param logRetentionDays = 30
+param logAnalyticsWorkspaceId = '<from discovery; empty means create>'
+param applicationInsightsId = '<from discovery; empty means create>'
