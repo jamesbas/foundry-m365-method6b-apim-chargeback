@@ -1,0 +1,44 @@
+# Ask Foundry topic (BUILD-SPEC 8.3): starting YAML for the Copilot Studio code editor.
+# Paste it into a new blank topic (Topics > Add a topic > From blank > More (...) > Open code editor),
+# then add the three designer nodes marked [designer] (copilot-studio/README.md, steps 5 to 8).
+# The node kinds below (AdaptiveDialog, OnRecognizedIntent, SetVariable, SendActivity) are from
+# Learn's topic YAML examples. The connector call and the "Log custom event" nodes are added in
+# the designer because Learn doesn't document their YAML; after the agent works,
+# scripts/35-import-solution.ps1 -Export puts the full topic, as Copilot Studio wrote it, in the repo.
+# Custom events carry IDs only, never message text.
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent:
+    displayName: Ask Foundry
+    triggerQueries:
+      - Ask Foundry
+      - Ask the Foundry agent
+      - Question for the Foundry agent
+      - Ask the data assistant
+
+  actions:
+    - kind: SetVariable
+      id: setQuestion
+      variable: init:Topic.Question
+      value: =System.Activity.Text
+
+    # [designer] Log custom event "foundry.call.start" with properties: userId = System.User.Id
+    #            (the token's sub claim, not the object ID), conversationId = System.Conversation.Id,
+    #            agentName = the connector's agent. No message text.
+    # [designer] Call an action > Foundry Agent Gateway (6B) > Ask the Foundry agent (InvokeAgent):
+    #            Message = Topic.Question, Previous response id = Global.FoundryResponseId,
+    #            output to Topic.AgentReply. End user credentials.
+
+    - kind: SetVariable
+      id: keepResponseId
+      variable: Global.FoundryResponseId
+      value: =Topic.AgentReply.id
+
+    # [designer] Log custom event "foundry.call.end" with the same IDs plus
+    #            responseId = Topic.AgentReply.id and status = Topic.AgentReply.status.
+
+    - kind: SendActivity
+      id: sendReply
+      activity: "{Topic.AgentReply.output_text}"

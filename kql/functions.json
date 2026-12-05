@@ -1,0 +1,6 @@
+{
+  "description": "Saved KQL functions (BUILD-SPEC 10), in dependency order. modules/kql-functions.bicep deploys them; tests/kql/run_kql_tests.py inlines them in this order. parameters uses the saved-function syntax 'name:type, ...'. Functions are added here as they're implemented (fn6b_GatewayCalls in M6, the rest in M8).",
+  "functions": [
+    { "name": "fn6b_GatewayCalls", "parameters": "start:datetime, end:datetime" }
+  ]
+}

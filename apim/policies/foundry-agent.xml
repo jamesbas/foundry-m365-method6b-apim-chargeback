@@ -19,6 +19,8 @@
        token is forwarded and Foundry authorizes the user (V6).
      - Outbound fallback for C3 (V1): reads id, model and usage from the JSON response and writes a
        second trace record. Never the output text. Bodies aren't logged (API diagnostics: 0 bytes).
+     - On 200 the body returned to the caller is reduced to id, status, output_text and usage
+       (BUILD-SPEC 8.2: the connector reads output_text, which the raw response doesn't have).
      - modules/apim-foundry-agent-api.bicep adds token-quota and token-quota-period to
        llm-token-limit when tokenQuotaPerUser > 0, by inserting them before the
        estimate-prompt-tokens attribute, which therefore appears exactly once in this file. -->
@@ -104,6 +106,22 @@
           <metadata name="inputTokens" value="@((string)context.Variables[&quot;inputTokens&quot;])" />
           <metadata name="outputTokens" value="@((string)context.Variables[&quot;outputTokens&quot;])" />
         </trace>
+        <!-- Return only what callers need: id, status, output_text (the text parts of the message
+             items in output) and usage. The raw response also echoes the agent's instructions and
+             tool configuration, which callers shouldn't see. -->
+        <set-body>@{
+          var body = context.Response.Body.As&lt;JObject&gt;(preserveContent: true);
+          var texts = (body[&quot;output&quot;] as JArray ?? new JArray()).OfType&lt;JObject&gt;()
+            .Where(item =&gt; (string)item[&quot;type&quot;] == &quot;message&quot;)
+            .SelectMany(item =&gt; (item[&quot;content&quot;] as JArray ?? new JArray()).OfType&lt;JObject&gt;())
+            .Where(part =&gt; (string)part[&quot;type&quot;] == &quot;output_text&quot;)
+            .Select(part =&gt; (string)part[&quot;text&quot;] ?? &quot;&quot;);
+          return new JObject(
+            new JProperty(&quot;id&quot;, body[&quot;id&quot;]),
+            new JProperty(&quot;status&quot;, body[&quot;status&quot;]),
+            new JProperty(&quot;output_text&quot;, string.Join(&quot;&quot;, texts)),
+            new JProperty(&quot;usage&quot;, body[&quot;usage&quot;])).ToString();
+        }</set-body>
       </when>
     </choose>
   </outbound>

@@ -88,6 +88,7 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 | `apimNamedValue`, `apimBackend`, `apimApi` | `azd provision` (postprovision hook), from `modules/apim-foundry-agent-api.bicep` | Reused APIM. The API's policy, operation and API diagnostics go with the API |
 | `apimLogger`, `apimDiagnostic` | `azd provision`, from `modules/apim-logging.bicep`, only when the reused APIM lacks them | Reused APIM |
 | `diagnosticSetting` | `azd provision`, from `modules/apim-logging.bicep` | Reused APIM (sends only categories no existing setting already sends to the workspace) |
+| `savedSearch` | `azd provision`, from `modules/kql-functions.bicep` | Reused workspace (`fn6b_*` functions only; the companion's `fn_*` are never touched) |
 
 Role assignments that already exist are never redeclared: ARM rejects a second assignment of the
 same role to the same principal at the same scope. Discovery reads the assignments at each

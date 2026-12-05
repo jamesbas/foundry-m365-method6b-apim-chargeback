@@ -68,3 +68,13 @@ def test_managed_identity_only_in_gateway_audience_mode() -> None:
     assert "gatewayAudience" in (whens[0].get("condition") or "")
     identity = whens[0].find("authentication-managed-identity")
     assert identity is not None and identity.get("resource") == "https://ai.azure.com"
+
+
+def test_successful_responses_are_reduced_for_the_caller() -> None:
+    outbound = ROOT.find("outbound")
+    assert outbound is not None
+    body = next(outbound.iter("set-body")).text or ""
+    for field in ('"id"', '"status"', '"output_text"', '"usage"'):
+        assert field in body
+    # The agent's instructions and tool configuration never reach the caller.
+    assert '"instructions"' not in body and '"tools"' not in body

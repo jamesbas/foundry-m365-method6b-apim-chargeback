@@ -130,11 +130,14 @@ def evaluate_s3(
     if status != 200:
         return Outcome("S3", FAIL, f"HTTP {status}: {body[:300]}")
     try:
-        response_id = json.loads(body).get("id")
+        parsed = json.loads(body)
+        response_id, text = parsed.get("id"), parsed.get("output_text")
     except (json.JSONDecodeError, AttributeError):
-        response_id = None
+        response_id, text = None, None
     if not response_id:
         return Outcome("S3", FAIL, "HTTP 200 but the body has no response id.")
+    if not isinstance(text, str):
+        return Outcome("S3", FAIL, "HTTP 200 but the body has no output_text.")
     limits = {k.lower(): v for k, v in (headers or {}).items()}
     # llm-token-limit headers (V1: whether the policy counts tokens on this API).
     counted = ", ".join(

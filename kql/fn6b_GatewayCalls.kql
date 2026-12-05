@@ -1,4 +1,33 @@
 // fn6b_GatewayCalls(start, end) (BUILD-SPEC 10)
-// Purpose:        One row per foundry-agent call from ApiManagementGatewayLogs: CorrelationId, TimeGenerated, UserOid and AgentName from TraceRecords, ResponseCode, CallerIpAddress, IsThrottled.
-// Capture points: C2
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// Purpose:        One row per call to the foundry-agent API, from ApiManagementGatewayLogs (C2),
+//                 including rejected calls (401, 404, 429), which have no user.
+// Parameters:     start:datetime, end:datetime.
+// Output:         TimeGenerated, CorrelationId, UserOid, AgentName, ResponseId, ResponseCode,
+//                 IsThrottled, CallerIpAddress.
+// Capture points: C2. UserOid comes only from the gateway-call trace record, which the policy
+//                 writes after validate-azure-ad-token, from the validated token's oid claim.
+// TraceRecords shape (checked on live rows, December 2026): an array of
+//   { message, severity, timestamp, source, metadata }. The policy writes message "gateway-call"
+//   (metadata userOid, agentName, authMode) and, on 200, "gateway-usage" (metadata userOid,
+//   agentName, responseId, model, inputTokens, outputTokens).
+// CallerIpAddress is the address Power Platform calls from: a delegated subnet address once the
+// enterprise policy is linked (V10).
+ApiManagementGatewayLogs
+| where TimeGenerated between (start .. end)
+| where ApiId == "foundry-agent"
+| extend Traces = todynamic(tostring(TraceRecords))
+| mv-apply Trace = Traces on (
+    summarize
+        UserOid = take_anyif(tostring(Trace.metadata.userOid), tostring(Trace.message) == "gateway-call"),
+        AgentName = take_anyif(tostring(Trace.metadata.agentName), tostring(Trace.message) == "gateway-call"),
+        ResponseId = take_anyif(tostring(Trace.metadata.responseId), tostring(Trace.message) == "gateway-usage")
+)
+| project
+    TimeGenerated,
+    CorrelationId,
+    UserOid,
+    AgentName,
+    ResponseId,
+    ResponseCode = toint(ResponseCode),
+    IsThrottled = toint(ResponseCode) == 429,
+    CallerIpAddress

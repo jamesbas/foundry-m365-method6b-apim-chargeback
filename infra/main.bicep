@@ -371,6 +371,16 @@ module apimLogging 'modules/apim-logging.bicep' = if (deployAgentApi && !empty(a
   ]
 }
 
+// Saved KQL functions (BUILD-SPEC 10) in the reused workspace: fn6b_GatewayCalls from M6, the rest
+// in M8. Children of the reused workspace, recorded in the ledger.
+module kqlFunctions 'modules/kql-functions.bicep' = if (!empty(logAnalyticsWorkspaceId)) {
+  name: 'kql-functions-${resourceToken}'
+  scope: resourceGroup(split(logAnalyticsWorkspaceId, '/')[4])
+  params: {
+    logAnalyticsWorkspaceName: last(split(logAnalyticsWorkspaceId, '/'))
+    environmentName: environmentName
+  }
+}
 // Outputs become azd values (BUILD-SPEC 7.1). Each falls back to the value discovery passed in, so
 // a provision writes back what discovery wrote. Never output secrets or connection strings.
 output APIM_PATH string = apimPath
@@ -410,5 +420,6 @@ output LEDGER_CHILDREN string = string(concat(
   rbac.?outputs.ledgerChildren ?? [],
   agentApi.?outputs.ledgerChildren ?? [],
   apimLogging.?outputs.ledgerChildren ?? [],
+  kqlFunctions.?outputs.ledgerChildren ?? [],
   apimPrivateEndpointChildren
 ))

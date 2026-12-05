@@ -228,3 +228,78 @@ On it, against the companion's Developer tier APIM:
   with zero tokens; the KQL in M8 filters them out.
 - The outbound `gateway-usage` trace is kept as a second source and carries the response id
   that links to Foundry traces (C4). Whether the counts cover an agent's tool loops is V2 (T5).
+
+## 6. Copilot Studio agent and connector (BUILD-SPEC 8)
+
+Prerequisites: a Managed Environment with Dataverse in the United States region, linked to the
+enterprise policy (section 2: without the link the connector can't reach the private APIM), the
+pac CLI (`dotnet tool install --global Microsoft.PowerApps.CLI.Tool --version 1.48.2`; 2.x needs
+the .NET 10 SDK) and a pac sign-in:
+
+```powershell
+azd env set POWER_PLATFORM_ENVIRONMENT_ID <environment ID>
+pac auth create --environment <environment ID>
+```
+
+**Tenant requirement.** The environment must be in the same Microsoft Entra tenant as the Azure
+subscription that holds the enterprise policy (Learn: VNet support FAQ). Check with the admin API:
+an environment in another tenant returns `EnvironmentNotFound`.
+
+**Automated** (anywhere):
+
+```powershell
+./scripts/30-build-connector.ps1            # renders out/connector/ and validates it (read-only)
+./scripts/30-build-connector.ps1 -Deploy    # creates or updates the connector in the solution
+./scripts/35-import-solution.ps1 -Export    # after building the agent: export and unpack into the repo
+./scripts/35-import-solution.ps1            # later: pack and import the solution (idempotent)
+```
+
+**Manual**, in this order (details in [copilot-studio/README.md](../copilot-studio/README.md)):
+
+1. Create the solution `Method6BChargeback` in Power Apps (once), then run `30-build-connector.ps1 -Deploy`.
+2. Create a client secret on `<prefix>-6b-connector` (Entra admin center > App registrations >
+   Certificates & secrets) and paste it into the connector's **Security** tab. Never save it to a
+   file, the repo or azd.
+3. Copy the connector's **Redirect URL**, `azd env set CONNECTOR_REDIRECT_URI <URL>`, rerun
+   `./scripts/05-entra-apps.ps1`.
+4. A tenant admin grants admin consent on `<prefix>-6b-connector` (section 4).
+5. Build the agent and the **Ask Foundry** topic in Copilot Studio (first time only), with
+   **Log conversation details** and **Log sensitive Activity properties** off.
+6. Publish to Teams and Microsoft 365 Copilot, share with the test user group; a Teams admin
+   approves the app if your tenant requires it.
+7. A test user chats in Teams and signs in to the connector once (first use).
+
+**Check (done when for M6):** the user gets the Foundry agent's answer in Teams, and the call shows
+up with that user's object ID:
+
+```kusto
+fn6b_GatewayCalls(ago(1h), now())
+| project TimeGenerated, UserOid, AgentName, ResponseCode, ResponseId, CallerIpAddress
+```
+
+`CallerIpAddress` should be an address in a delegated subnet (`10.251.0.0/27` or `10.252.0.0/27`),
+which shows the call came through Power Platform virtual network support (V10).
+
+`System.User.Id` in Copilot Studio is the token's `sub` claim, not the Entra object ID, so
+Copilot Studio events (C1) join gateway calls on the response ID, which both record.
+
+## 7. Telemetry: Copilot Studio events (C1) and Foundry traces (C4) (BUILD-SPEC 7.8)
+
+**C4 (done, anywhere).** Foundry's server-side traces are on from the companion repo. Every gateway
+call's response ID has its Foundry span, read through the companion's `fn_FoundrySpans()`
+(read-only; it labels these spans `C3` in the companion's own numbering):
+
+```kusto
+fn6b_GatewayCalls(ago(1d), now())
+| where isnotempty(ResponseId)
+| join kind=leftouter (fn_FoundrySpans() | summarize InTok = sum(InputTokens), OutTok = sum(OutputTokens), Models = make_set(Model) by ResponseId) on ResponseId
+```
+
+Checked in December 2026 for five calls to `demo-prompt-agent`: one span each, model
+`gpt-4.1-2025-04-14`, and the same token counts as the gateway (361 in, 3 out). That's the first
+V2 data point; agents that call tools are tested in T5.
+
+**C1 (blocked).** Copilot Studio events need the agent from section 6, which needs a Power Platform
+environment **in the same tenant as this repo's Azure subscription** (the enterprise policy can only
+be linked there). Once it exists, connect the agent to Application Insights as BUILD-SPEC 7.8
+describes, and check `AppEvents` for `foundry.call.start` and `foundry.call.end` with no message text.

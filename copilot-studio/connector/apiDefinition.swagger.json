@@ -1,9 +1,131 @@
 {
   "swagger": "2.0",
   "info": {
-    "title": "Foundry Agent via APIM (Method 6B)",
-    "description": "Placeholder. Milestone M6 generates this file from a template with the APIM gateway host and the InvokeAgent action (BUILD-SPEC 8.2).",
-    "version": "0.0.0"
+    "title": "Foundry Agent Gateway (6B)",
+    "description": "Calls the Method 6B Foundry agent through the private APIM gateway with the signed-in user's Microsoft Entra token. Template: scripts/30-build-connector.ps1 sets host and the agent name.",
+    "version": "1.0"
   },
-  "paths": {}
+  "host": "apim-gateway-host.invalid",
+  "basePath": "/foundry-agent",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/agents/{agentName}/responses": {
+      "post": {
+        "operationId": "InvokeAgent",
+        "summary": "Ask the Foundry agent",
+        "description": "Sends the user's message to the Foundry agent and returns its reply. Pass the previous response id to continue the conversation.",
+        "x-ms-visibility": "important",
+        "parameters": [
+          {
+            "name": "agentName",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "default": "TARGET_AGENT_NAME",
+            "x-ms-summary": "Agent name",
+            "x-ms-visibility": "internal",
+            "description": "Fixed by scripts/30-build-connector.ps1 so makers can't change it."
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/InvokeAgentRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent's reply.",
+            "schema": {
+              "$ref": "#/definitions/InvokeAgentResponse"
+            }
+          },
+          "429": {
+            "description": "The user's token limit was reached. Retry after the number of seconds in the Retry-After header."
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "InvokeAgentRequest": {
+      "type": "object",
+      "required": [
+        "input"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "x-ms-summary": "Message",
+          "description": "The user's message."
+        },
+        "previous_response_id": {
+          "type": "string",
+          "x-ms-summary": "Previous response id",
+          "description": "The id of the previous response, to continue the conversation. Empty for the first turn."
+        }
+      }
+    },
+    "InvokeAgentResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-ms-summary": "Response id"
+        },
+        "status": {
+          "type": "string",
+          "x-ms-summary": "Status"
+        },
+        "output_text": {
+          "type": "string",
+          "x-ms-summary": "Reply"
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Input tokens"
+            },
+            "output_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Output tokens"
+            },
+            "total_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Total tokens"
+            }
+          }
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "oauth2-auth": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.windows.net/common/oauth2/authorize",
+      "tokenUrl": "https://login.windows.net/common/oauth2/authorize",
+      "scopes": {}
+    }
+  },
+  "security": [
+    {
+      "oauth2-auth": []
+    }
+  ]
 }

@@ -9,7 +9,7 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** milestone M5 (Foundry agent API and policies). The gateway validates users' tokens, limits tokens per user and logs usage; the Power Platform policy link is pending. The full README follows
+> **Status:** M6 (Copilot Studio) is built but paused until a Power Platform environment exists in this subscription's tenant; M7's Foundry trace join (C4) is confirmed. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
@@ -33,6 +33,8 @@ Azure resources the companion created, reuses them, and creates only what's miss
 7. On the jump box: `scripts/20-ensure-agent.py`, then `azd env set TARGET_AGENT_NAME <name>`,
    `azd provision` for the foundry-agent API, and smoke tests S3/S4
    ([runbook section 5](docs/demo-runbook.md)).
+8. Copilot Studio: `scripts/30-build-connector.ps1 -Deploy`, build the agent once, then
+   `scripts/35-import-solution.ps1 -Export` ([runbook section 6](docs/demo-runbook.md)).
 
 ## What's automated vs manual (so far)
 
@@ -51,6 +53,9 @@ Azure resources the companion created, reuses them, and creates only what's miss
 | Target agent | Yes (script 20: reuse, or create a prompt agent) | Set `TARGET_AGENT_NAME` on the laptop if run on the jump box | Inside the VNet |
 | foundry-agent API, policy and logging on APIM | Yes (`azd provision`) | | Reuses the APIM's loggers and diagnostic settings |
 | Gateway smoke tests S3, S4 | Yes (script 25) | | Inside the VNet, as an operator assigned to the gateway app |
+| Custom connector | Yes (script 30: render, create or update in the solution) | Create the solution once; paste the connector secret; copy the redirect URL to azd | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
+| Copilot Studio agent and Ask Foundry topic | Yes after the first build (script 35 imports; `-Export` unpacks into the repo) | Build it once in Copilot Studio; publish to Teams and Microsoft 365 Copilot; share | [copilot-studio/README.md](copilot-studio/README.md) |
+| KQL functions (`fn6b_GatewayCalls` so far) | Yes (`azd provision`) | | Fixture tests: `python tests/kql/run_kql_tests.py` |
 
 ## License
 

@@ -56,8 +56,13 @@ def test_s2(
 @pytest.mark.parametrize(
     ("status", "body", "expected"),
     [
-        (200, '{"id": "resp_1", "output": []}', smoke.PASS),
-        (200, '{"output": []}', smoke.FAIL),  # no response id
+        (200, '{"id": "resp_1", "output_text": "pong"}', smoke.PASS),
+        (200, '{"output_text": "pong"}', smoke.FAIL),  # no response id
+        (
+            200,
+            '{"id": "resp_1", "output": []}',
+            smoke.FAIL,
+        ),  # raw body: the policy didn't reduce it
         (500, "boom", smoke.FAIL),
         (None, "", smoke.CANNOT_RUN),  # can't connect: not in the VNet
     ],

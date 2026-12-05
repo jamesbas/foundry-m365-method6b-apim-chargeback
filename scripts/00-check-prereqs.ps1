@@ -118,7 +118,7 @@ if ($git.ExitCode -eq 0) { Add-CheckResult PASS (Get-FirstLine $git.StdOut) } el
 if (Get-Command 'pac' -ErrorAction SilentlyContinue) {
     Add-CheckResult PASS 'Power Platform CLI (pac) is on PATH'
 } else {
-    Add-CheckResult WARN 'Power Platform CLI (pac) not found' 'Needed from M6 (connector and solution). Install the Power Platform Tools extension or: dotnet tool install --global Microsoft.PowerApps.CLI.Tool'
+    Add-CheckResult WARN 'Power Platform CLI (pac) not found' 'Needed from M6 (connector and solution). Install the Power Platform Tools extension or: dotnet tool install --global Microsoft.PowerApps.CLI.Tool --version 1.48.2 (2.x needs the .NET 10 SDK)'
 }
 
 # Pinned version, the same as scripts/15-enterprise-policy.ps1 imports (BUILD-SPEC 13).
