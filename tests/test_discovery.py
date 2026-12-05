@@ -83,11 +83,11 @@ def vnet(
 
 
 def apim_resource(
-    vnet_type: str = "Internal", sku: str = "Developer"
+    vnet_type: str = "Internal", sku: str = "Developer", integrated: bool = False
 ) -> dict[str, Any]:
     network = (
         {"subnetResourceId": f"{JUMP_VNET}/subnets/apim-subnet"}
-        if vnet_type == "Internal"
+        if vnet_type == "Internal" or integrated
         else None
     )
     return res(
@@ -224,6 +224,7 @@ def facts() -> dict[str, Any]:
             "ppRegion2": "westus",
             "ppVnet1Prefix": "10.251.0.0/24",
             "ppVnet2Prefix": "10.252.0.0/24",
+            "gatewayVnetPrefix": "10.253.0.0/24",
             "deployJumpbox": False,
         },
         "overrides": {},
@@ -385,31 +386,74 @@ def test_unfit_foundry_stops_unless_create_is_allowed(facts: dict[str, Any]) -> 
 
 
 @pytest.mark.parametrize(
-    ("vnet_type", "sku", "expected"),
+    ("vnet_type", "sku", "integrated", "expected"),
     [
-        ("Internal", "Developer", ("A", "reuse")),
-        ("None", "StandardV2", ("B", "reuse")),
-        ("External", "Premium", ("", "stop")),
-        ("None", "BasicV2", ("", "stop")),
+        ("Internal", "Developer", False, ("A", "reuse")),
+        # v2 with outbound VNet integration: add an inbound private endpoint.
+        ("External", "StandardV2", True, ("B", "reuse")),
+        ("None", "StandardV2", False, ("", "stop")),
+        # Classic tiers: no private endpoint with VNet injection, no Foundry access without it.
+        ("External", "Premium", False, ("", "stop")),
+        ("None", "Developer", False, ("", "stop")),
+        ("None", "BasicV2", False, ("", "stop")),
     ],
 )
 def test_apim_path(
-    facts: dict[str, Any], vnet_type: str, sku: str, expected: tuple[str, str]
+    facts: dict[str, Any],
+    vnet_type: str,
+    sku: str,
+    integrated: bool,
+    expected: tuple[str, str],
 ) -> None:
     facts["resources"] = [r for r in facts["resources"] if r["id"] != APIM] + [
-        apim_resource(vnet_type, sku)
+        apim_resource(vnet_type, sku, integrated)
     ]
 
     result = Discovery(facts).run()
     assert (result.apim_path, decisions(result)["apim"]) == expected
 
 
-def test_no_apim_means_path_c(facts: dict[str, Any]) -> None:
+def test_no_apim_means_path_c_and_needs_a_publisher_email(
+    facts: dict[str, Any],
+) -> None:
     facts["resources"] = [r for r in facts["resources"] if r["id"] != APIM]
     facts["companion"].pop("APIM_NAME")
 
+    assert decisions(Discovery(facts).run())["apim"] == "stop"
+
+    facts["overrides"] = {"APIM_PUBLISHER_EMAIL": "ops@example.com"}
     result = Discovery(facts).run()
-    assert (result.apim_path, decisions(result)["apim"]) == ("C", "create")
+    got = decisions(result)
+    assert (result.apim_path, got["apim"], got["apimPrivateZone"]) == (
+        "C",
+        "create",
+        "create",
+    )
+    assert "GATEWAY_VNET_ID" not in result.azd_values
+
+
+def test_path_c_rerun_keeps_this_environments_apim(facts: dict[str, Any]) -> None:
+    own = apim_resource("External", "StandardV2", integrated=True)
+    own["tags"] = {"azd-env-name": "env6b"}
+    zone = res(
+        f"{NET}/privateDnsZones/privatelink.azure-api.net",
+        "microsoft.network/privatednszones",
+        "global",
+    )
+    zone["tags"] = {"azd-env-name": "env6b"}
+    facts["resources"] = [r for r in facts["resources"] if r["id"] != APIM] + [
+        own,
+        zone,
+    ]
+    facts["companion"].pop("APIM_NAME")
+
+    result = Discovery(facts).run()
+    apim = result.get("apim")
+    assert apim is not None and (apim.decision, apim.source) == (
+        "create",
+        "thisEnvironment",
+    )
+    assert (result.apim_path, decisions(result)["apimPrivateZone"]) == ("C", "create")
 
 
 def test_delegated_prefix_overlapping_the_jumpbox_vnet_stops(

@@ -80,6 +80,22 @@ function Get-LinkedPolicyId([string]$EnvironmentId, [string]$TenantId) {
     }
 }
 
+function Test-ExpectedAddress([string]$Address, [string]$Expected) {
+    <# Expected is an IP (path A) or the private endpoint subnet prefix (paths B and C). #>
+    if (-not $Expected) { return $true }
+    if ($Expected -notmatch '/') { return $Address -eq $Expected }
+    $net, $bits = $Expected.Split('/')
+    $a = [System.Net.IPAddress]::Parse($Address).GetAddressBytes()
+    $n = [System.Net.IPAddress]::Parse($net).GetAddressBytes()
+    if ($a.Length -ne $n.Length) { return $false }
+    for ($i = 0; $i -lt $a.Length; $i++) {
+        $take = [Math]::Max(0, [Math]::Min(8, [int]$bits - 8 * $i))
+        $mask = [byte]((0xFF -shl (8 - $take)) -band 0xFF)
+        if (($a[$i] -band $mask) -ne ($n[$i] -band $mask)) { return $false }
+    }
+    return $true
+}
+
 function Confirm-EnvironmentChange([string]$Action, [string]$EnvironmentId) {
     Write-Host ''
     Write-Host "WARNING: $Action changes networking for EVERY supported connector and plug-in in this" -ForegroundColor Red
@@ -174,7 +190,7 @@ switch ($PSCmdlet.ParameterSetName) {
             # Result types (module Private/Types.psm1): HostResolutionInformation, ConnectivityInformation.
             $dns = Test-DnsResolution -EnvironmentId $ppEnvironmentId -HostName $apimHost -TenantId $tenantId -Region $azureRegion
             $ips = @($dns.IPAddresses)
-            $dnsOk = $dns.Success -and (-not $apimIp -or $ips -contains $apimIp)
+            $dnsOk = $dns.Success -and $ips.Count -gt 0 -and @($ips | Where-Object { -not (Test-ExpectedAddress $_ $apimIp) }).Count -eq 0
             Write-Host ("DNS  {0}: {1} -> {2} (DNS servers {3}){4}" -f $(if ($dnsOk) { 'PASS' } else { 'FAIL' }), $apimHost, ($ips -join ', '), (@($dns.DnsServers) -join ', '), $(if ($dns.ErrorMessage) { " $($dns.ErrorMessage)" } else { '' }))
             $tcp = Test-NetworkConnectivity -EnvironmentId $ppEnvironmentId -Destination $apimHost -Port 443 -TenantId $tenantId -Region $azureRegion
             Write-Host ("TCP  {0}: {1}:443 from container {2}{3}" -f $(if ($tcp.TCPSuccess) { 'PASS' } else { 'FAIL' }), $apimHost, $tcp.ContainerIpAddress, $(if ($tcp.TCPErrorMessage) { " $($tcp.TCPErrorMessage)" } else { '' }))

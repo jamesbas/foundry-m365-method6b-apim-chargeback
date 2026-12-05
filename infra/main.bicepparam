@@ -63,3 +63,10 @@ param ppSubnet1Id = readEnvironmentVariable('PP_SUBNET1_ID', '')
 param ppVnet2Id = readEnvironmentVariable('PP_VNET2_ID', '')
 param ppSubnet2Id = readEnvironmentVariable('PP_SUBNET2_ID', '')
 param enterprisePolicyId = readEnvironmentVariable('ENTERPRISE_POLICY_ID', '')
+
+// Paths B and C (BUILD-SPEC 7.4): the gateway VNet created here, and the reused VNets and zones it
+// connects to, from discovery.
+param gatewayVnetPrefix = readEnvironmentVariable('GATEWAY_VNET_PREFIX', '10.253.0.0/24')
+param foundryVnetId = readEnvironmentVariable('FOUNDRY_VNET_ID', '')
+param foundryDnsZoneIds = readEnvironmentVariable('FOUNDRY_DNS_ZONE_IDS', '')
+param jumpboxVnetId = readEnvironmentVariable('JUMPBOX_VNET_ID', '')

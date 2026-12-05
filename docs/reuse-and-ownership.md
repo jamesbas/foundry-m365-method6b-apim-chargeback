@@ -80,6 +80,22 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 | `vnetPeering` | `azd provision` (postprovision hook) | Gateway VNet (path A: the companion's jump box VNet) |
 | `privateDnsZoneLink` | `azd provision` (postprovision hook) | APIM private DNS zone (path A) |
 | `powerPlatformPolicyLink` | `scripts/15-enterprise-policy.ps1 -Link`; removed by `-Unlink` | Enterprise policy (the link lives in Power Platform) |
+| `apimPrivateEndpoint` | `azd provision`, path B | Reused APIM (the private endpoint itself is created here and tagged) |
+| `settingChange` (`publicNetworkAccess`, with `before` and `after`) | `scripts/10-apim-private.ps1`, path B, recorded before the change | Reused APIM |
+
+### Changes to reused resources beyond BUILD-SPEC 4.4 (operator decision)
+
+Paths B and C create a gateway VNet here for the APIM private endpoint (decided before M0). To
+make it work, they add children that section 4.4 doesn't list. Each one is a ledger child:
+
+| Reused resource | Child | Path | Why |
+|---|---|---|---|
+| Foundry VNet | Peering with the gateway VNet | C | APIM's outbound integration reaches the Foundry private endpoint |
+| Foundry private DNS zones | Links to the gateway VNet | C | APIM resolves the Foundry endpoint privately |
+| Jump box VNet | Peering with the gateway VNet | B, C | Smoke tests S1, S3 and S4 from the jump box |
+
+The `privatelink.azure-api.net` zone and its link to the jump box VNet are created here, so
+they aren't ledger children. Path A adds none of these.
 
 `azd provision` won't start until discovery has written the ledger (preprovision hook).
 

@@ -62,3 +62,49 @@ ledger has no record of the link; unlink it before teardown all the same.
 
 **Unlinking** (before teardown): `./scripts/15-enterprise-policy.ps1 -Unlink`, same warning and
 confirmation. The delegated subnets can't be deleted while the policy is linked.
+
+## 3. Private APIM (BUILD-SPEC 7.4)
+
+Discovery picks the path and writes `APIM_PATH`:
+
+| Path | When | What M3 does |
+|---|---|---|
+| A | An internal-mode APIM was found (the companion's M12 APIM) | Nothing in Azure. It's already private |
+| B | A v2 APIM with outbound VNet integration was found | `azd provision` creates the gateway VNet (here) and an inbound private endpoint; then `10-apim-private.ps1` |
+| C | No APIM was found (`APIM_PUBLISHER_EMAIL` required) | `azd provision` creates the gateway VNet, a Standard v2 APIM with outbound integration, peering with the Foundry VNet, Foundry DNS zone links and the private endpoint; then `10-apim-private.ps1` |
+
+Classic tiers can only be path A: Learn doesn't support an inbound private endpoint on a classic
+instance injected into a VNet, and outside a VNet a classic gateway can't reach the private
+Foundry endpoint.
+
+Paths B and C, after `azd provision`:
+
+```powershell
+./scripts/10-apim-private.ps1 -WhatIf     # consumer check only: APIs, products, subscriptions, 30 days of callers
+./scripts/10-apim-private.ps1             # type the APIM name; path B records the before value in the ledger
+```
+
+### Smoke tests S1 and S2
+
+**S2, outside the VNet** (a laptop off VPN). Pass: the host doesn't resolve publicly, TCP 443
+doesn't connect, or HTTPS answers 403.
+
+```powershell
+python scripts/25-smoke-gateway.py --tests S2
+```
+
+**S1, on the jump box.** Connect as in the companion's runbook (Azure portal: the VM in
+`JUMPBOX_VM_NAME` > **Connect > Bastion**, SSH private key). The script needs only Python, so
+no azd sign-in is needed on the jump box:
+
+```bash
+git clone https://github.com/<owner>/foundry-m365-method6b-apim-chargeback.git && cd foundry-m365-method6b-apim-chargeback
+python3 scripts/25-smoke-gateway.py --tests S1 --host <APIM_GATEWAY_HOST> --expected <APIM_PRIVATE_IP>
+```
+
+Get both values on your laptop with `azd env get-value APIM_GATEWAY_HOST` and
+`azd env get-value APIM_PRIVATE_IP` (an IP for path A, the private endpoint subnet for paths B
+and C). Pass: the host resolves only to that private address.
+
+**S1 from the delegated subnets** needs the enterprise policy linked:
+`./scripts/15-enterprise-policy.ps1 -Diagnose` (section 2).

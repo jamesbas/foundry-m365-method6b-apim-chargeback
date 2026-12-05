@@ -95,6 +95,7 @@ $parameters = [ordered]@{
     ppRegion2     = Get-Value $own 'PP_REGION2' 'westus'
     ppVnet1Prefix = Get-Value $own 'PP_VNET1_PREFIX' '10.251.0.0/24'
     ppVnet2Prefix = Get-Value $own 'PP_VNET2_PREFIX' '10.252.0.0/24'
+    gatewayVnetPrefix = Get-Value $own 'GATEWAY_VNET_PREFIX' '10.253.0.0/24'
     deployJumpbox = (Get-Value $own 'DEPLOY_JUMPBOX' 'false') -eq 'true'
 }
 

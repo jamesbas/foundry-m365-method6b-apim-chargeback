@@ -9,7 +9,7 @@ This repo is the sibling of the Method 2 companion repo,
 [foundry-m365-chargeback](https://github.com/jamesbas/foundry-m365-chargeback). It discovers the
 Azure resources the companion created, reuses them, and creates only what's missing.
 
-> **Status:** milestone M2 (Power Platform network and enterprise policy). Nothing is deployed yet. The full README follows
+> **Status:** milestone M3 (private APIM). The Power Platform network is provisioned; the policy link is pending. The full README follows
 > [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) Appendix B in milestone M10.
 
 **Teardown order:** tear down this repo first, then the companion repo
@@ -39,6 +39,8 @@ Azure resources the companion created, reuses them, and creates only what's miss
 | Provision missing resources and children on reused ones | Yes (`azd provision`) | | Anywhere. Hooks: refuses to run before discovery; records children in the ledger |
 | Enterprise policy | Yes (Bicep) | A Power Platform admin links it (script 15 `-Link` or the admin center) | Up to 30 minutes of instability |
 | Subnet diagnostics from both delegated subnets | Yes (script 15 `-Diagnose`) | | After the link |
+| Make APIM private (paths B, C) | Yes (`azd provision`, script 10) | Typed confirmation after the consumer check | Path A: already private, nothing to do |
+| Gateway smoke tests S1, S2 | Yes (script 25) | | S1 on the jump box, S2 outside the VNet |
 
 ## License
 

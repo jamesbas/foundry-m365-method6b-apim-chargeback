@@ -45,6 +45,8 @@ PP_POLICY_KIND = "NetworkInjection"
 APIM_PE_SKUS = frozenset(
     {"developer", "basic", "standard", "standardv2", "premium", "premiumv2"}
 )
+APIM_V2_SKUS = frozenset({"basicv2", "standardv2", "premiumv2"})
+APIM_PRIVATE_DNS_ZONE = "privatelink.azure-api.net"
 REFERENCE_TABLES_FILE = Path(__file__).with_name("reference_tables.json")
 
 T_ACCOUNT = "microsoft.cognitiveservices/accounts"
@@ -203,6 +205,7 @@ class Discovery:
         }
         self.overrides = {k: v for k, v in own.items() if written.get(k) != v}
         self.previous = {k: v for k, v in own.items() if written.get(k) == v}
+        self.own_values = own
         self.decisions: list[Decision] = []
         self.apim_path = ""
         # Resolved resources that later rows depend on.
@@ -1157,24 +1160,40 @@ class Discovery:
         )
         if not ok:
             return
+        if res is not None and self.owned(res):
+            # Path C on an earlier provision: this environment's own APIM, never a reused one.
+            self.apim_path = "C"
+            self.managed(key, label, [res], {"REUSE_APIM": "false"})
+            self.apim_private_zone()
+            return
         if res is None:
             self.apim_path = "C"
+            if not self.own_values.get("APIM_PUBLISHER_EMAIL"):
+                self.stop(
+                    key,
+                    label,
+                    "No APIM found, so path C creates one, which needs a publisher email. "
+                    "Run: azd env set APIM_PUBLISHER_EMAIL <email>",
+                )
+                return
             self.add(
                 Decision(
                     key,
                     label,
                     "create",
                     "new",
-                    detail="Path C: Standard v2 with an inbound private endpoint (M3).",
+                    detail="Path C: Standard v2 with outbound VNet integration and an inbound private endpoint (M3).",
                     owner="this repo",
                     azd={"REUSE_APIM": "false"},
                 )
             )
+            self.apim_private_zone()
             return
         path, problem = apim_path(res)
         if problem:
             if self.unfit(key, label, res, source, [problem], {"REUSE_APIM": "false"}):
                 self.apim_path = "C"
+                self.apim_private_zone()
             return
         self.apim_path = path
         snapshot = (self.facts.get("apimSnapshots") or {}).get(
@@ -1219,6 +1238,40 @@ class Discovery:
         if path == "A":
             self.gateway_vnet()
             self.apim_dns_zone()
+        else:
+            self.apim_private_zone()
+
+    def apim_private_zone(self) -> None:
+        """Paths B and C: this repo creates privatelink.azure-api.net for the inbound private endpoint.
+
+        Learn ("Connect privately to API Management by using an inbound private endpoint") uses that
+        zone. Another one in scope would clash with the one created here, so stop instead.
+        """
+        key, label = "apimPrivateZone", f"Private DNS zone {APIM_PRIVATE_DNS_ZONE}"
+        zones = self.of_type(
+            T_DNS_ZONE, lambda r: same(r.get("name"), APIM_PRIVATE_DNS_ZONE)
+        )
+        mine = [z for z in zones if self.owned(z)]
+        if mine:
+            self.managed(key, label, mine, {})
+        elif zones:
+            self.stop(
+                key,
+                label,
+                f"{APIM_PRIVATE_DNS_ZONE} already exists in scope and isn't this environment's. Paths B "
+                "and C create it; reuse isn't supported. Remove it or use another resource group.",
+            )
+        else:
+            self.add(
+                Decision(
+                    key,
+                    label,
+                    "create",
+                    "new",
+                    detail="modules/gateway-network.bicep (M3), with the gateway VNet.",
+                    owner="this repo",
+                )
+            )
 
     def gateway_vnet(self) -> None:
         """Path A: the VNet of the internal-mode APIM, which the delegated VNets peer with (7.2)."""
@@ -1496,6 +1549,11 @@ class Discovery:
                 "ppVnet1Prefix": str(self.params.get("ppVnet1Prefix", "")),
                 "ppVnet2Prefix": str(self.params.get("ppVnet2Prefix", "")),
             }
+        if self.apim_path in ("B", "C"):
+            # Paths B and C create the gateway VNet here (BUILD-SPEC 7.4, operator decision).
+            proposed["gatewayVnetPrefix"] = str(
+                self.params.get("gatewayVnetPrefix", "")
+            )
         problems = prefix_overlaps(proposed, existing)
         if problems:
             self.stop(key, label, "Address overlap: " + "; ".join(problems) + ".")
@@ -1747,19 +1805,40 @@ def parse_deployment_names(value: str) -> list[str]:
 
 
 def apim_path(apim: Json) -> tuple[str, str]:
-    """(path, problem) for a found APIM instance (BUILD-SPEC 7.4)."""
+    """(path, problem) for a found APIM instance (BUILD-SPEC 7.4).
+
+    Learn ("Connect privately to API Management by using an inbound private endpoint"): classic
+    tiers can't combine an inbound private endpoint with VNet injection, and without injection a
+    classic gateway can't reach the private Foundry endpoint. v2 tiers reach it through outbound
+    VNet integration, which ARM reports as virtualNetworkType External with a subnet.
+    """
     vnet_type = str(get(apim, "properties.virtualNetworkType", "None") or "None")
     sku = str(get(apim, "sku.name", ""))
+    integrated = bool(
+        get(apim, "properties.virtualNetworkConfiguration.subnetResourceId")
+    )
     if same(vnet_type, "Internal"):
         return "A", ""
+    if sku.lower() not in APIM_PE_SKUS:
+        return "", f"the {sku} tier doesn't support an inbound private endpoint"
+    if sku.lower() in APIM_V2_SKUS:
+        # VERIFY: v2 outbound integration is virtualNetworkType External plus a subnet (Learn calls
+        # it "external virtual network integration"; check the ARM reference for the API version).
+        if integrated:
+            return "B", ""
+        return (
+            "",
+            "it has no outbound VNet integration, so it can't reach the private Foundry endpoint",
+        )
     if same(vnet_type, "External"):
         return (
             "",
-            "external VNet mode has a public gateway endpoint, which isn't one of the paths in 7.4",
+            "classic external VNet mode can't take an inbound private endpoint (Learn)",
         )
-    if sku.lower() not in APIM_PE_SKUS:
-        return "", f"the {sku} tier doesn't support an inbound private endpoint"
-    return "B", ""
+    return (
+        "",
+        "a classic instance outside a VNet can't reach the private Foundry endpoint",
+    )
 
 
 def build_ledger(result: Result, previous: Json | None, environment_name: str) -> Json:

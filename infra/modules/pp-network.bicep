@@ -40,11 +40,14 @@ param ppSubnetPrefixLength int
 @description('Resource ID of the VNet that holds the APIM private IP or private endpoint. Empty: no peerings yet (paths B and C before M3).')
 param gatewayVnetId string = ''
 
-@description('APIM private IP (path A) or private endpoint IP. Empty: no APIM allow rule yet.')
+@description('APIM private IP (path A), or the private endpoint subnet prefix (paths B and C). The NSG allows 443 to it.')
 param apimPrivateIpAddress string = ''
 
 @description('Resource ID of the APIM private DNS zone to link. Empty: no links yet.')
 param apimDnsZoneId string = ''
+
+@description('The gateway VNet and APIM zone are reused (path A), so their peerings and links are ledger children. False for paths B and C, which create them here.')
+param gatewayIsReused bool = true
 
 var subnetName = 'snet-powerplatform'
 var sites = [
@@ -218,4 +221,6 @@ output virtualNetworks array = [
 ]
 
 @description('Children added to reused resources, for the reuse ledger (BUILD-SPEC 4.3).')
-output ledgerChildren array = concat(empty(gatewayVnetId) ? [] : peeringChildren, empty(apimDnsZoneId) ? [] : zoneLinkChildren)
+output ledgerChildren array = gatewayIsReused
+  ? concat(empty(gatewayVnetId) ? [] : peeringChildren, empty(apimDnsZoneId) ? [] : zoneLinkChildren)
+  : []

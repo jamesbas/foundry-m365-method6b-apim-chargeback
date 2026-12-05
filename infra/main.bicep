@@ -140,6 +140,18 @@ param ppSubnet2Id string = ''
 @description('Reused enterprise policy ID, from discovery. Used only when deployEnterprisePolicy is false.')
 param enterprisePolicyId string = ''
 
+@description('Paths B and C: address space of the gateway VNet created here for the APIM private endpoint (and path C outbound integration). Must not overlap other VNets (discovery checks).')
+param gatewayVnetPrefix string = '10.253.0.0/24'
+
+@description('Reused Foundry VNet, from discovery. Path C peers the gateway VNet with it.')
+param foundryVnetId string = ''
+
+@description('Reused Foundry private DNS zone IDs, comma separated, from discovery. Path C links them to the gateway VNet.')
+param foundryDnsZoneIds string = ''
+
+@description('Reused jump box VNet, from discovery. Paths B and C peer it with the gateway VNet for the smoke tests.')
+param jumpboxVnetId string = ''
+
 var resourceToken = toLower(uniqueString(resourceGroup().id, environmentName, 'method6b'))
 
 // Only on resources this repo creates; never on reused resources (BUILD-SPEC 4.3, 6.1).
@@ -158,9 +170,65 @@ module existingRefs 'modules/existing-refs.bicep' = if (!empty(foundryAccountNam
     foundryProjectName: foundryProjectName
     logAnalyticsWorkspaceName: empty(logAnalyticsWorkspaceId) ? '' : last(split(logAnalyticsWorkspaceId, '/'))
     applicationInsightsName: empty(applicationInsightsId) ? '' : last(split(applicationInsightsId, '/'))
-    apimName: apimName
+    // Path C's APIM is created here (apimNew), not in the reuse resource group.
+    apimName: apimPath == 'C' ? '' : apimName
   }
 }
+
+// Private APIM (BUILD-SPEC 7.4). Path A reuses an internal-mode APIM untouched: nothing below runs.
+// Paths B and C get a gateway VNet created here with the inbound private endpoint; path C also
+// creates the APIM. scripts/10-apim-private.ps1 disables public access afterwards.
+var privateEndpointPath = apimPath == 'B' || apimPath == 'C'
+
+module gatewayNetwork 'modules/gateway-network.bicep' = if (privateEndpointPath) {
+  name: 'gateway-network-${resourceToken}'
+  params: {
+    namePrefix: namePrefix
+    resourceToken: resourceToken
+    tags: tags
+    location: location
+    gatewayVnetPrefix: gatewayVnetPrefix
+    createOutboundSubnet: apimPath == 'C'
+    apimOutboundSubnetPrefix: apimOutboundSubnetPrefix
+    foundryVnetId: apimPath == 'C' ? foundryVnetId : ''
+    foundryDnsZoneIds: apimPath == 'C' && !empty(foundryDnsZoneIds) ? split(foundryDnsZoneIds, ',') : []
+    jumpboxVnetId: jumpboxVnetId
+  }
+}
+
+module apimNew 'modules/apim-new.bicep' = if (apimPath == 'C') {
+  name: 'apim-new-${resourceToken}'
+  params: {
+    name: 'apim-${namePrefix}-6b-${resourceToken}'
+    location: location
+    tags: tags
+    sku: apimSku
+    publisherEmail: apimPublisherEmail
+    outboundSubnetId: gatewayNetwork.?outputs.outboundSubnetId ?? ''
+  }
+}
+
+var reusedApimId = empty(apimName)
+  ? ''
+  : resourceId(subscription().subscriptionId, reuseResourceGroupName, 'Microsoft.ApiManagement/service', apimName)
+var apimId = apimPath == 'C' ? (apimNew.?outputs.id ?? '') : reusedApimId
+
+module apimPrivateEndpoint 'modules/apim-private-endpoint.bicep' = if (privateEndpointPath) {
+  name: 'apim-pe-${resourceToken}'
+  params: {
+    name: 'pe-${namePrefix}-6b-apim-${resourceToken}'
+    location: location
+    tags: tags
+    apimId: apimId
+    subnetId: gatewayNetwork.?outputs.peSubnetId ?? ''
+    privateDnsZoneId: gatewayNetwork.?outputs.apimZoneId ?? ''
+  }
+}
+
+// Where the delegated VNets send their traffic: path A from discovery, paths B and C from above.
+var effectiveGatewayVnetId = privateEndpointPath ? (gatewayNetwork.?outputs.vnetId ?? '') : gatewayVnetId
+var effectiveApimAddress = privateEndpointPath ? (gatewayNetwork.?outputs.peSubnetPrefix ?? '') : apimPrivateIpAddress
+var effectiveApimDnsZoneId = privateEndpointPath ? (gatewayNetwork.?outputs.apimZoneId ?? '') : apimDnsZoneId
 
 // Power Platform delegated network (BUILD-SPEC 7.2): two VNets, delegated subnets, NSGs, peerings
 // with the gateway VNet and links from the APIM private DNS zone.
@@ -175,9 +243,10 @@ module ppNetwork 'modules/pp-network.bicep' = if (deployPpNetwork) {
     ppVnet1Prefix: ppVnet1Prefix
     ppVnet2Prefix: ppVnet2Prefix
     ppSubnetPrefixLength: ppSubnetPrefixLength
-    gatewayVnetId: gatewayVnetId
-    apimPrivateIpAddress: apimPrivateIpAddress
-    apimDnsZoneId: apimDnsZoneId
+    gatewayVnetId: effectiveGatewayVnetId
+    apimPrivateIpAddress: effectiveApimAddress
+    apimDnsZoneId: effectiveApimDnsZoneId
+    gatewayIsReused: !privateEndpointPath
   }
 }
 
@@ -206,14 +275,33 @@ output FOUNDRY_PROJECT_ENDPOINT string = existingRefs.?outputs.foundryProjectEnd
 output LOG_ANALYTICS_WORKSPACE_ID string = existingRefs.?outputs.logAnalyticsWorkspaceId ?? logAnalyticsWorkspaceId
 output LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID string = existingRefs.?outputs.logAnalyticsCustomerId ?? ''
 output APPLICATIONINSIGHTS_ID string = existingRefs.?outputs.applicationInsightsId ?? applicationInsightsId
-output APIM_NAME string = apimName
-output APIM_GATEWAY_HOST string = existingRefs.?outputs.apimGatewayHost ?? ''
-output APIM_PRINCIPAL_ID string = existingRefs.?outputs.apimPrincipalId ?? ''
+output APIM_NAME string = apimPath == 'C' ? (apimNew.?outputs.name ?? '') : apimName
+output APIM_ID string = apimId
+output APIM_GATEWAY_HOST string = apimPath == 'C' ? (apimNew.?outputs.gatewayHost ?? '') : (existingRefs.?outputs.apimGatewayHost ?? '')
+output APIM_PRINCIPAL_ID string = apimPath == 'C' ? (apimNew.?outputs.principalId ?? '') : (existingRefs.?outputs.apimPrincipalId ?? '')
+output GATEWAY_VNET_ID string = effectiveGatewayVnetId
+@description('Path A: the APIM private IP. Paths B and C: the private endpoint subnet prefix.')
+output APIM_PRIVATE_IP string = effectiveApimAddress
+output APIM_DNS_ZONE_ID string = effectiveApimDnsZoneId
+output APIM_PRIVATE_ENDPOINT_ID string = apimPrivateEndpoint.?outputs.id ?? ''
 output PP_VNET1_ID string = ppVirtualNetworks[0].id
 output PP_SUBNET1_ID string = ppVirtualNetworks[0].subnetId
 output PP_VNET2_ID string = ppVirtualNetworks[1].id
 output PP_SUBNET2_ID string = ppVirtualNetworks[1].subnetId
 output ENTERPRISE_POLICY_ID string = enterprisePolicy.?outputs.id ?? enterprisePolicyId
 // JSON array of { childId, parentResourceId, type } that the postprovision hook appends to the
-// reuse ledger (scripts/lib/provision-hooks.ps1).
-output LEDGER_CHILDREN string = string(ppNetwork.?outputs.ledgerChildren ?? [])
+// reuse ledger (scripts/lib/provision-hooks.ps1). Path B's private endpoint connects to a reused APIM.
+var apimPrivateEndpointChildren = apimPath == 'B'
+  ? [
+      {
+        childId: apimPrivateEndpoint.?outputs.id ?? ''
+        parentResourceId: apimId
+        type: 'apimPrivateEndpoint'
+      }
+    ]
+  : []
+output LEDGER_CHILDREN string = string(concat(
+  ppNetwork.?outputs.ledgerChildren ?? [],
+  gatewayNetwork.?outputs.ledgerChildren ?? [],
+  apimPrivateEndpointChildren
+))
