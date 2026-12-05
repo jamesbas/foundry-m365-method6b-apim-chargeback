@@ -1,4 +1,28 @@
-// fn6b_Reconciliation(start, end) (BUILD-SPEC 10)
-// Purpose:        Gateway token totals (C3) vs Foundry span totals (C4) per response ID, flagging differences above a threshold (V2).
-// Capture points: C3, C4
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// fn6b_Reconciliation(start, end) (BUILD-SPEC 10, V2, test T5)
+// Purpose:        Compares the gateway's token counts (C3) with Foundry's (C4) for each successful
+//                 call, to show whether the gateway's counts cover the agent's tool loops.
+// Parameters:     start:datetime, end:datetime.
+// Output:         TimeGenerated, CorrelationId, ResponseId, UserOid, AgentName, GatewayModel,
+//                 FoundryModels, FoundryModelCalls, GatewayPromptTokens, GatewayCompletionTokens,
+//                 FoundryInputTokens, FoundryOutputTokens, DiffTokens, DiffPct, Status.
+// Capture points: C2, C3 and C4 through fn6b_Usage.
+// Status:         "Match" (within 5 percent), "Differs", "NoFoundrySpan" (no C4 run for the
+//                 response ID) or "NoGatewayTokens". DiffTokens = Foundry total - gateway total.
+let thresholdPct = 5.0;
+fn6b_Usage(start, end)
+| where ResponseCode == 200 and isnotempty(ResponseId)
+| extend
+    GatewayTokens = tolong(PromptTokens + CompletionTokens),
+    FoundryTokens = tolong(coalesce(FoundryInputTokens, 0) + coalesce(FoundryOutputTokens, 0))
+| extend
+    DiffTokens = FoundryTokens - GatewayTokens,
+    DiffPct = iff(GatewayTokens > 0, 100.0 * todouble(FoundryTokens - GatewayTokens) / todouble(GatewayTokens), real(null))
+| extend Status = case(
+    isnull(FoundryInputTokens), "NoFoundrySpan",
+    GatewayTokens == 0, "NoGatewayTokens",
+    abs(DiffPct) > thresholdPct, "Differs",
+    "Match")
+| project TimeGenerated, CorrelationId, ResponseId, UserOid, AgentName, GatewayModel = ModelName,
+    FoundryModels, FoundryModelCalls, GatewayPromptTokens = PromptTokens,
+    GatewayCompletionTokens = CompletionTokens, FoundryInputTokens, FoundryOutputTokens, DiffTokens,
+    DiffPct, Status

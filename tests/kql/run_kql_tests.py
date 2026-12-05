@@ -46,6 +46,34 @@ TABLE_SCHEMAS: dict[str, str] = {
         "TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int,"
         " CallerIpAddress:string, TraceRecords:dynamic"
     ),
+    "ApiManagementGatewayLlmLog": (
+        "TimeGenerated:datetime, CorrelationId:string, PromptTokens:int, CompletionTokens:int,"
+        " TotalTokens:int, ModelName:string, DeploymentName:string, SequenceNumber:int"
+    ),
+    "AppEvents": "TimeGenerated:datetime, Name:string, Properties:dynamic",
+    "ModelPricing_CL": (
+        "TimeGenerated:datetime, ModelPrefix:string, DeploymentType:string, InputPer1M:real,"
+        " CachedInputPer1M:real, OutputPer1M:real, Currency:string, EffectiveFrom:datetime,"
+        " Source:string, LongContextThreshold:long, LongInputPer1M:real,"
+        " LongCachedInputPer1M:real, LongOutputPer1M:real"
+    ),
+    "UserDirectory_CL": (
+        "TimeGenerated:datetime, UserId:string, UserUpn:string, Department:string,"
+        " CostCenter:string, Source:string"
+    ),
+}
+
+# Companion functions the fn6b_* functions call (kql/functions.json "external"), with their
+# output columns (the companion's kql/fn_FoundrySpans.kql header). Tests get an empty stand-in
+# unless they define fixture_<name> themselves.
+EXTERNAL_SCHEMAS: dict[str, str] = {
+    "fn_FoundrySpans": (
+        "TimeGenerated:datetime, OperationId:string, SpanId:string, Name:string,"
+        " AppRoleName:string, SpanTable:string, Source:string, OpName:string,"
+        " ResponseId:string, ConversationId:string, AgentName:string, AgentId:string,"
+        " Model:string, InputTokens:long, OutputTokens:long, CachedInputTokens:long,"
+        " UserOid:string, PlatformUserId:string, TraceUserId:string, ChannelId:string"
+    ),
 }
 
 
@@ -83,19 +111,28 @@ def build_query(test_text: str, functions: list[dict[str, str]]) -> str:
         for table, schema in TABLE_SCHEMAS.items()
         if table not in defined
     ]
-    names = [f["name"] for f in functions]
-    lets = [as_let(f, names) for f in functions]
+    externals = [
+        f"let {FIXTURE_PREFIX}{name} = () {{ datatable({schema}) [] }};"
+        for name, schema in EXTERNAL_SCHEMAS.items()
+        if f"{FIXTURE_PREFIX}{name}" not in defined
+    ]
+    names = [f["name"] for f in functions] + list(EXTERNAL_SCHEMAS)
+    lets = [*externals, *(as_let(f, names) for f in functions)]
     return "\n".join(
         [*stand_ins, fixtures.strip(), *lets, rename_calls(assertions.strip(), names)]
     )
 
 
-def run_query(workspace_id: str, query: str) -> list[dict[str, Any]]:
+def run_query(
+    workspace_id: str, query: str, timespan: str | None = None
+) -> list[dict[str, Any]]:
     """POST to the Log Analytics query API through the Azure CLI's sign-in."""
     with tempfile.NamedTemporaryFile(
         "w", suffix=".json", delete=False, encoding="utf-8"
     ) as f:
-        json.dump({"query": query, "timespan": "P1D"}, f)
+        # No timespan by default: the query's own filters apply, and reference tables loaded
+        # long ago stay visible.
+        json.dump({"query": query} | ({"timespan": timespan} if timespan else {}), f)
         body = f.name
     try:
         result = subprocess.run(

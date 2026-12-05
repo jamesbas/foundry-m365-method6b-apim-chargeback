@@ -1,4 +1,25 @@
 // fn6b_StudioEvents(start, end) (BUILD-SPEC 10)
-// Purpose:        AppEvents for foundry.call.*, excluding design mode.
-// Capture points: C1
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// Purpose:        Copilot Studio custom events foundry.call.start and foundry.call.end, without
+//                 test-canvas traffic.
+// Parameters:     start:datetime, end:datetime.
+// Output:         TimeGenerated, Name, ConversationId, ResponseId, StudioUserId, AgentName, Status,
+//                 ChannelId.
+// Capture points: C1 (AppEvents). The topic logs IDs only, never message text (BUILD-SPEC 8.3).
+// Notes:
+// - StudioUserId is Copilot Studio's User.Id, the token's sub claim, not the Entra object ID
+//   (Learn: authentication variables). Join to gateway calls on ResponseId, not on the user.
+// - designMode marks test-canvas traffic (Learn: Application Insights telemetry).
+// - VERIFY: property names in AppEvents once the agent sends events (M7).
+AppEvents
+| where TimeGenerated between (start .. end)
+| where Name startswith "foundry.call."
+| where tolower(tostring(Properties.designMode)) != "true"
+| project
+    TimeGenerated,
+    Name,
+    ConversationId = tostring(Properties.conversationId),
+    ResponseId = tostring(Properties.responseId),
+    StudioUserId = tostring(Properties.userId),
+    AgentName = tostring(Properties.agentName),
+    Status = tostring(Properties.status),
+    ChannelId = tostring(Properties.channelId)

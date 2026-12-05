@@ -1,4 +1,27 @@
 // fn6b_Usage(start, end) (BUILD-SPEC 10)
-// Purpose:        fn6b_GatewayCalls joined to fn6b_GatewayTokens on CorrelationId, plus the response ID where available.
-// Capture points: C2, C3
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// Purpose:        One row per foundry-agent call with the user, the gateway's tokens and, where the
+//                 response ID matches, the Foundry run behind it.
+// Parameters:     start:datetime, end:datetime.
+// Output:         fn6b_GatewayCalls columns plus PromptTokens, CompletionTokens, TotalTokens,
+//                 ModelName, DeploymentName, TokenSource, FoundryAgentName, FoundryModelCalls,
+//                 FoundryModels, FoundryModelCount, FoundryInputTokens, FoundryOutputTokens,
+//                 FoundryCachedInputTokens, FoundryPerModel.
+// Capture points: C2 + C3 joined on CorrelationId; C4 joined on ResponseId.
+// Notes:
+// - Rejected calls keep their row with zero tokens. Foundry spans are read 10 minutes either side
+//   of the range so a call near the edge still finds its run.
+let tokens = fn6b_GatewayTokens(start, end);
+let runs = fn6b_AgentRuns(start - 10m, end + 10m)
+    | project ResponseId, FoundryAgentName = AgentName, FoundryModelCalls = ModelCalls,
+        FoundryModels = Models, FoundryModelCount = ModelCount, FoundryInputTokens = InputTokens,
+        FoundryOutputTokens = OutputTokens, FoundryCachedInputTokens = CachedInputTokens,
+        FoundryPerModel = PerModel;
+fn6b_GatewayCalls(start, end)
+| join kind=leftouter tokens on CorrelationId
+| project-away CorrelationId1
+| join kind=leftouter runs on ResponseId
+| project-away ResponseId1
+| extend
+    PromptTokens = coalesce(PromptTokens, 0),
+    CompletionTokens = coalesce(CompletionTokens, 0),
+    TotalTokens = coalesce(TotalTokens, 0)

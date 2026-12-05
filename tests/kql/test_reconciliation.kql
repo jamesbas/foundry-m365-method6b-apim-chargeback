@@ -1,0 +1,22 @@
+// Fixture test: fn6b_Reconciliation (BUILD-SPEC 10, V2). Match within 5 percent, a tool loop the
+// gateway under-counts, and a response with no Foundry span.
+let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "c-match", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent"}}, {"message": "gateway-usage", "metadata": {"responseId": "r-match", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3"}}]),
+    datetime(2026-12-01T10:01:00Z), "c-loop", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent"}}, {"message": "gateway-usage", "metadata": {"responseId": "r-loop", "model": "gpt-4.1", "inputTokens": "100", "outputTokens": "10"}}]),
+    datetime(2026-12-01T10:02:00Z), "c-none", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent"}}, {"message": "gateway-usage", "metadata": {"responseId": "r-none", "model": "gpt-4.1", "inputTokens": "50", "outputTokens": "5"}}])
+];
+let fixture_fn_FoundrySpans = () { datatable(TimeGenerated:datetime, OperationId:string, SpanId:string, Name:string, AppRoleName:string, SpanTable:string, Source:string, OpName:string, ResponseId:string, ConversationId:string, AgentName:string, AgentId:string, Model:string, InputTokens:long, OutputTokens:long, CachedInputTokens:long, UserOid:string, PlatformUserId:string, TraceUserId:string, ChannelId:string) [
+    datetime(2026-12-01T10:00:01Z), "op1", "s1", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-match", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 361, 3, 0, "", "", "", "",
+    datetime(2026-12-01T10:01:01Z), "op2", "s2", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-loop", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 100, 10, 0, "", "", "", "",
+    datetime(2026-12-01T10:01:02Z), "op2", "s3", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-loop", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 200, 20, 0, "", "", "", ""
+] };
+//#FUNCTIONS
+let rec = fn6b_Reconciliation(datetime(2026-12-01), datetime(2026-12-02));
+let status = (id:string) { toscalar(rec | where ResponseId == id | project Status) };
+union
+    (print Check = "matching counts", Passed = status("r-match") == "Match", Detail = status("r-match")),
+    (print Check = "tool loop under-counted by the gateway is flagged", Passed = status("r-loop") == "Differs" and toscalar(rec | where ResponseId == "r-loop" | project DiffTokens) == 220, Detail = status("r-loop")),
+    (print Check = "missing Foundry span", Passed = status("r-none") == "NoFoundrySpan", Detail = status("r-none"))

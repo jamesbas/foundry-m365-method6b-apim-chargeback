@@ -303,3 +303,33 @@ V2 data point; agents that call tools are tested in T5.
 environment **in the same tenant as this repo's Azure subscription** (the enterprise policy can only
 be linked there). Once it exists, connect the agent to Application Insights as BUILD-SPEC 7.8
 describes, and check `AppEvents` for `foundry.call.start` and `foundry.call.end` with no message text.
+
+## 8. KQL functions (BUILD-SPEC 10)
+
+`azd provision` saves every function in `kql/functions.json` in the reused workspace as `fn6b_*`
+(never touching the companion's `fn_*`). Each one has a `datatable()` fixture test in `tests/kql/`
+that runs against fixtures only, with the repo's copy of the functions inlined:
+
+```powershell
+python tests/kql/run_kql_tests.py            # fixture tests (Log Analytics Reader on the workspace)
+python tests/kql/run_kql_tests.py --smoke    # call each deployed function over the last 7 days
+```
+
+| Function | Returns |
+|---|---|
+| `fn6b_GatewayCalls` | One row per foundry-agent call: user (from the validated token), agent, response ID, status, caller IP |
+| `fn6b_GatewayTokens` | Tokens per call from `ApiManagementGatewayLlmLog`, else the policy's usage trace |
+| `fn6b_StudioEvents` | Copilot Studio `foundry.call.*` events, test canvas excluded (empty until M6/M7) |
+| `fn6b_AgentRuns` | Foundry model calls and per-model tokens per response ID (the companion's `fn_FoundrySpans()`) |
+| `fn6b_Usage` | Calls joined to tokens (`CorrelationId`) and Foundry runs (`ResponseId`) |
+| `fn6b_Chargeback` | Cost by day, user, cost center, agent and model, with `AttributionMethod` and `Confidence` |
+| `fn6b_Reconciliation` | Gateway vs Foundry token counts per response (V2): `Match`, `Differs`, `NoFoundrySpan` |
+
+```kusto
+fn6b_Chargeback(ago(7d), now())
+```
+
+Checked in December 2026 on the M5 smoke traffic: one row per day, user and model, priced from the
+companion's `ModelPricing_CL`, `GatewayJwt` / `Exact`, cost center `unassigned` because
+`UserDirectory_CL` is empty (the companion's script 50 loads it). All five calls reconciled as
+`Match`.

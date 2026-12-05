@@ -1,0 +1,18 @@
+// Fixture test: fn6b_GatewayTokens (BUILD-SPEC 10). LLM log rows win; the outbound gateway-usage trace
+// fills calls with no LLM log row; zero-token rows from rejected calls are dropped.
+let ApiManagementGatewayLlmLog = datatable(TimeGenerated:datetime, CorrelationId:string, PromptTokens:int, CompletionTokens:int, TotalTokens:int, ModelName:string, DeploymentName:string, SequenceNumber:int) [
+    datetime(2026-12-01T10:00:00Z), "c-llm", 361, 3, 364, "gpt-4.1", "", 0,
+    datetime(2026-12-01T10:02:00Z), "c-401", 0, 0, 0, "", "", 0
+];
+let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "c-llm", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-usage", "metadata": {"responseId": "r1", "model": "gpt-4.1", "inputTokens": "999", "outputTokens": "9"}}]),
+    datetime(2026-12-01T10:01:00Z), "c-trace", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-usage", "metadata": {"responseId": "r2", "model": "gpt-4.1", "inputTokens": "100", "outputTokens": "10"}}])
+];
+//#FUNCTIONS
+let t = fn6b_GatewayTokens(datetime(2026-12-01), datetime(2026-12-02));
+union
+    (print Check = "one row per call with tokens", Passed = toscalar(t | count) == 2, Detail = strcat("rows=", toscalar(t | count))),
+    (print Check = "LLM log preferred over the trace", Passed = toscalar(t | where CorrelationId == "c-llm" | project strcat(TokenSource, ":", PromptTokens)) == "LlmLog:361", Detail = toscalar(t | where CorrelationId == "c-llm" | project strcat(TokenSource, ":", PromptTokens))),
+    (print Check = "trace fallback when no LLM log row", Passed = toscalar(t | where CorrelationId == "c-trace" | project strcat(TokenSource, ":", TotalTokens)) == "Trace:110", Detail = toscalar(t | where CorrelationId == "c-trace" | project strcat(TokenSource, ":", TotalTokens)))

@@ -14,6 +14,12 @@ param environmentName string
 var manifest = loadJsonContent('../../kql/functions.json')
 var queries = {
   fn6b_GatewayCalls: loadTextContent('../../kql/fn6b_GatewayCalls.kql')
+  fn6b_GatewayTokens: loadTextContent('../../kql/fn6b_GatewayTokens.kql')
+  fn6b_StudioEvents: loadTextContent('../../kql/fn6b_StudioEvents.kql')
+  fn6b_AgentRuns: loadTextContent('../../kql/fn6b_AgentRuns.kql')
+  fn6b_Usage: loadTextContent('../../kql/fn6b_Usage.kql')
+  fn6b_Chargeback: loadTextContent('../../kql/fn6b_Chargeback.kql')
+  fn6b_Reconciliation: loadTextContent('../../kql/fn6b_Reconciliation.kql')
 }
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {

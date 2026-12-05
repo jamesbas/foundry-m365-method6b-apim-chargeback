@@ -1,4 +1,37 @@
 // fn6b_AgentRuns(start, end) (BUILD-SPEC 10)
-// Purpose:        Foundry spans per response ID with per-model token totals, built on the companion's fn_FoundrySpans() when present.
-// Capture points: C4
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// Purpose:        One row per Foundry response ID with its model calls and per-model tokens.
+// Parameters:     start:datetime, end:datetime.
+// Output:         ResponseId, TimeGenerated, AgentName, ModelCalls, Models, ModelCount,
+//                 InputTokens, OutputTokens, CachedInputTokens, PerModel (array of
+//                 { Model, ModelCalls, InputTokens, OutputTokens, CachedInputTokens }).
+// Capture points: C4, Foundry server-side traces, read through the companion repo's
+//                 fn_FoundrySpans() (read-only; it calls these spans Source "C3" in its own
+//                 Method 2 numbering). Needs the companion's saved functions in the workspace.
+// Notes:
+// - Only model-call spans with a response ID: nested invoke_agent spans repeat their children's
+//   tokens and are left out, as in the companion's fn_ModelUsage.
+// - Checked in M7: the response IDs match the gateway's, with the same token counts.
+let spans = fn_FoundrySpans()
+    | where TimeGenerated between (start .. end)
+    | where isnotempty(ResponseId) and Source == "C3" and OpName != "invoke_agent";
+spans
+| summarize
+    ModelCalls = count(),
+    InputTokens = sum(tolong(InputTokens)),
+    OutputTokens = sum(tolong(OutputTokens)),
+    CachedInputTokens = sum(tolong(CachedInputTokens)),
+    AgentName = take_anyif(AgentName, isnotempty(AgentName)),
+    FirstSeen = min(TimeGenerated)
+    by ResponseId, Model
+| summarize
+    TimeGenerated = min(FirstSeen),
+    AgentName = take_anyif(AgentName, isnotempty(AgentName)),
+    ModelCalls = sum(ModelCalls),
+    Models = make_set(Model),
+    ModelCount = dcount(Model),
+    InputTokens = sum(InputTokens),
+    OutputTokens = sum(OutputTokens),
+    CachedInputTokens = sum(CachedInputTokens),
+    PerModel = make_list(bag_pack("Model", Model, "ModelCalls", ModelCalls, "InputTokens", InputTokens,
+        "OutputTokens", OutputTokens, "CachedInputTokens", CachedInputTokens))
+    by ResponseId

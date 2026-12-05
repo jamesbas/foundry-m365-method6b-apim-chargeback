@@ -1,0 +1,41 @@
+// Fixture test: fn6b_Usage and fn6b_Chargeback (BUILD-SPEC 10, 11). Call a: one model, priced from
+// the gateway's tokens with C4 cached tokens, user in the directory. Call b: tokens from the trace
+// fallback and two models in Foundry, priced per model from C4. Call c: rejected, no cost.
+let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "c-a", "foundry-agent", 200, "10.251.0.5",
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent"}}, {"message": "gateway-usage", "metadata": {"responseId": "r-a", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3"}}]),
+    datetime(2026-12-01T11:00:00Z), "c-b", "foundry-agent", 200, "10.252.0.6",
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent"}}, {"message": "gateway-usage", "metadata": {"responseId": "r-b", "model": "gpt-4.1", "inputTokens": "130", "outputTokens": "25"}}]),
+    datetime(2026-12-01T12:00:00Z), "c-c", "foundry-agent", 401, "10.251.0.5", dynamic(null)
+];
+let ApiManagementGatewayLlmLog = datatable(TimeGenerated:datetime, CorrelationId:string, PromptTokens:int, CompletionTokens:int, TotalTokens:int, ModelName:string, DeploymentName:string, SequenceNumber:int) [
+    datetime(2026-12-01T10:00:00Z), "c-a", 361, 3, 364, "gpt-4.1", "", 0,
+    datetime(2026-12-01T12:00:00Z), "c-c", 0, 0, 0, "", "", 0
+];
+let fixture_fn_FoundrySpans = () { datatable(TimeGenerated:datetime, OperationId:string, SpanId:string, Name:string, AppRoleName:string, SpanTable:string, Source:string, OpName:string, ResponseId:string, ConversationId:string, AgentName:string, AgentId:string, Model:string, InputTokens:long, OutputTokens:long, CachedInputTokens:long, UserOid:string, PlatformUserId:string, TraceUserId:string, ChannelId:string) [
+    datetime(2026-12-01T10:00:01Z), "op-a", "s1", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-a", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 361, 3, 100, "", "", "", "",
+    datetime(2026-12-01T11:00:01Z), "op-b", "s2", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-b", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 80, 5, 0, "", "", "", "",
+    datetime(2026-12-01T11:00:02Z), "op-b", "s3", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r-b", "", "demo-prompt-agent", "", "gpt-6.2-sol", 50, 20, 0, "", "", "", ""
+] };
+let ModelPricing_CL = datatable(TimeGenerated:datetime, ModelPrefix:string, DeploymentType:string, InputPer1M:real, CachedInputPer1M:real, OutputPer1M:real, Currency:string, EffectiveFrom:datetime, Source:string, LongContextThreshold:long, LongInputPer1M:real, LongCachedInputPer1M:real, LongOutputPer1M:real) [
+    datetime(2026-11-01), "gpt-4.1", "GlobalStandard", 9.0, 9.0, 9.0, "USD", datetime(2026-11-01), "old", long(null), real(null), real(null), real(null),
+    datetime(2026-12-01), "gpt-4.1", "GlobalStandard", 2.0, 0.5, 8.0, "USD", datetime(2026-12-01), "fixture", long(null), real(null), real(null), real(null),
+    datetime(2026-12-01), "gpt-6.2-sol", "GlobalStandard", 2.0, 0.1, 10.0, "USD", datetime(2026-12-01), "fixture", long(null), real(null), real(null), real(null)
+];
+let UserDirectory_CL = datatable(TimeGenerated:datetime, UserId:string, UserUpn:string, Department:string, CostCenter:string, Source:string) [
+    datetime(2026-12-01), "oid-a", "a@contoso.example", "Finance", "CC100", "fixture"
+];
+//#FUNCTIONS
+let usage = fn6b_Usage(datetime(2026-12-01), datetime(2026-12-02));
+let cb = fn6b_Chargeback(datetime(2026-12-01), datetime(2026-12-02));
+let costA = toscalar(cb | where UserOid == "oid-a" | project Cost);
+let costB41 = toscalar(cb | where UserOid == "oid-b" and Model startswith "gpt-4.1" | project Cost);
+let costB62 = toscalar(cb | where UserOid == "oid-b" and Model == "gpt-6.2-sol" | project Cost);
+union
+    (print Check = "usage keeps every call", Passed = toscalar(usage | count) == 3, Detail = strcat("rows=", toscalar(usage | count))),
+    (print Check = "usage joins the Foundry run on response id", Passed = toscalar(usage | where CorrelationId == "c-b" | project FoundryModelCount) == 2, Detail = ""),
+    (print Check = "chargeback: one line for a, one per model for b, none for c", Passed = toscalar(cb | count) == 3, Detail = strcat("rows=", toscalar(cb | count))),
+    (print Check = "a priced from gateway tokens with C4 cached tokens and the latest price", Passed = abs(costA - 0.000596) < 1e-9, Detail = tostring(costA)),
+    (print Check = "b priced per model from C4", Passed = abs(costB41 - 0.0002) < 1e-9 and abs(costB62 - 0.0003) < 1e-9, Detail = strcat(costB41, " / ", costB62)),
+    (print Check = "every row is GatewayJwt / Exact", Passed = toscalar(cb | where AttributionMethod != "GatewayJwt" or Confidence != "Exact" | count) == 0, Detail = ""),
+    (print Check = "cost center from the directory, else unassigned", Passed = toscalar(cb | where UserOid == "oid-a" | project CostCenter) == "CC100" and toscalar(cb | where UserOid == "oid-b" | summarize make_set(CostCenter))[0] == "unassigned", Detail = "")

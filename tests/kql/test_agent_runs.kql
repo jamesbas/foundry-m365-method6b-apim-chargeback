@@ -1,0 +1,14 @@
+// Fixture test: fn6b_AgentRuns (BUILD-SPEC 10). One row per response ID, per-model totals, nested
+// invoke_agent spans and spans without a response ID left out.
+let fixture_fn_FoundrySpans = () { datatable(TimeGenerated:datetime, OperationId:string, SpanId:string, Name:string, AppRoleName:string, SpanTable:string, Source:string, OpName:string, ResponseId:string, ConversationId:string, AgentName:string, AgentId:string, Model:string, InputTokens:long, OutputTokens:long, CachedInputTokens:long, UserOid:string, PlatformUserId:string, TraceUserId:string, ChannelId:string) [
+    datetime(2026-12-01T10:00:00Z), "op1", "s1", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r1", "", "demo-prompt-agent", "", "gpt-4.1-2025-04-14", 80, 5, 10, "", "", "", "",
+    datetime(2026-12-01T10:00:01Z), "op1", "s2", "chat", "responsesapi", "AppDependencies", "C3", "chat", "r1", "", "demo-prompt-agent", "", "gpt-6.2-sol", 50, 20, 0, "", "", "", "",
+    datetime(2026-12-01T10:00:01Z), "op1", "s3", "invoke_agent", "responsesapi", "AppDependencies", "C3", "invoke_agent", "r1", "", "demo-prompt-agent", "", "", 130, 25, 0, "", "", "", "",
+    datetime(2026-12-01T10:00:02Z), "op1", "s4", "chat", "responsesapi", "AppDependencies", "C3", "chat", "", "", "demo-prompt-agent", "", "gpt-4.1", 7, 7, 0, "", "", "", ""
+] };
+//#FUNCTIONS
+let runs = fn6b_AgentRuns(datetime(2026-12-01), datetime(2026-12-02));
+union
+    (print Check = "one row per response id", Passed = toscalar(runs | count) == 1, Detail = strcat("rows=", toscalar(runs | count))),
+    (print Check = "invoke_agent not double counted", Passed = toscalar(runs | project InputTokens) == 130, Detail = strcat("input=", toscalar(runs | project InputTokens))),
+    (print Check = "two models with per-model totals", Passed = toscalar(runs | project ModelCount) == 2 and array_length(toscalar(runs | project PerModel)) == 2, Detail = "")

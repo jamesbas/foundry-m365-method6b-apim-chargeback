@@ -1,0 +1,13 @@
+// Fixture test: fn6b_StudioEvents (BUILD-SPEC 10). Only foundry.call.* events, test-canvas traffic excluded.
+let AppEvents = datatable(TimeGenerated:datetime, Name:string, Properties:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "foundry.call.start", dynamic({"designMode": "False", "conversationId": "conv-1", "userId": "sub-a", "agentName": "demo-prompt-agent", "channelId": "msteams"}),
+    datetime(2026-12-01T10:00:05Z), "foundry.call.end", dynamic({"designMode": "False", "conversationId": "conv-1", "responseId": "r1", "status": "completed"}),
+    datetime(2026-12-01T10:01:00Z), "foundry.call.start", dynamic({"designMode": "True", "conversationId": "canvas"}),
+    datetime(2026-12-01T10:02:00Z), "BotMessageReceived", dynamic({"designMode": "False"})
+];
+//#FUNCTIONS
+let e = fn6b_StudioEvents(datetime(2026-12-01), datetime(2026-12-02));
+union
+    (print Check = "foundry.call events outside the test canvas", Passed = toscalar(e | count) == 2, Detail = strcat("rows=", toscalar(e | count))),
+    (print Check = "response id on the end event", Passed = toscalar(e | where Name == "foundry.call.end" | project ResponseId) == "r1", Detail = ""),
+    (print Check = "Copilot Studio user id kept as StudioUserId", Passed = toscalar(e | where Name == "foundry.call.start" | project StudioUserId) == "sub-a", Detail = "")

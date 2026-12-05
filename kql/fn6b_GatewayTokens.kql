@@ -1,4 +1,38 @@
 // fn6b_GatewayTokens(start, end) (BUILD-SPEC 10)
-// Purpose:        ApiManagementGatewayLlmLog summarized per CorrelationId (PromptTokens, CompletionTokens, ModelName, DeploymentName), with the outbound trace fallback.
-// Capture points: C3 (C2 fallback)
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// Purpose:        Tokens per foundry-agent call: one row per CorrelationId with tokens.
+// Parameters:     start:datetime, end:datetime.
+// Output:         CorrelationId, PromptTokens, CompletionTokens, TotalTokens, ModelName,
+//                 DeploymentName, TokenSource ("LlmLog" or "Trace").
+// Capture points: C3 (ApiManagementGatewayLlmLog), falling back to the policy's outbound
+//                 gateway-usage trace record (C2, BUILD-SPEC 7.5) for calls with no LLM log row.
+// Notes:
+// - With prompt and completion message logging off there is one LLM log row per call (seen in
+//   M5); max() rather than sum() keeps counts right if a call ever has more rows.
+// - Rejected calls (401, 404, 429) get an LLM log row with zero tokens (M5); they're dropped here.
+let llm = ApiManagementGatewayLlmLog
+    | where TimeGenerated between (start .. end)
+    | summarize
+        PromptTokens = max(toint(PromptTokens)),
+        CompletionTokens = max(toint(CompletionTokens)),
+        ModelName = take_anyif(ModelName, isnotempty(ModelName)),
+        DeploymentName = take_anyif(DeploymentName, isnotempty(DeploymentName))
+        by CorrelationId
+    | where PromptTokens + CompletionTokens > 0
+    | extend TokenSource = "LlmLog";
+let trace = ApiManagementGatewayLogs
+    | where TimeGenerated between (start .. end)
+    | where ApiId == "foundry-agent"
+    | extend Traces = todynamic(tostring(TraceRecords))
+    | mv-expand Trace = Traces
+    | where tostring(Trace.message) == "gateway-usage"
+    | project
+        CorrelationId,
+        PromptTokens = toint(Trace.metadata.inputTokens),
+        CompletionTokens = toint(Trace.metadata.outputTokens),
+        ModelName = tostring(Trace.metadata.model),
+        DeploymentName = "",
+        TokenSource = "Trace"
+    | where PromptTokens + CompletionTokens > 0;
+union llm, (trace | join kind=leftanti llm on CorrelationId)
+| project CorrelationId, PromptTokens, CompletionTokens, TotalTokens = PromptTokens + CompletionTokens,
+    ModelName, DeploymentName, TokenSource

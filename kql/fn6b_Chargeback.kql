@@ -1,4 +1,98 @@
-// fn6b_Chargeback(start, end) (BUILD-SPEC 10)
-// Purpose:        fn6b_Usage priced with ModelPricing_CL and enriched with UserDirectory_CL; every row carries AttributionMethod and Confidence.
-// Capture points: C2, C3, C4
-// Placeholder. Implemented in milestone M8, with a datatable() fixture test in tests/kql/.
+// fn6b_Chargeback(start, end) (BUILD-SPEC 10, 11)
+// Purpose:        Tokens and estimated cost by day, user, cost center, agent and model, with the
+//                 attribution method and confidence of every row.
+// Parameters:     start:datetime, end:datetime.
+// Output:         Day, UserOid, UserUpn, Department, CostCenter, AgentName, Model, PricingBasis,
+//                 AttributionMethod, Confidence, Calls, InputTokens, CachedInputTokens,
+//                 OutputTokens, TotalTokens, Cost, Currency, UnpricedLines.
+// Capture points: C2 (user), C3 (tokens), C4 (models and cached tokens) through fn6b_Usage;
+//                 ModelPricing_CL and UserDirectory_CL (the companion's reference data, read-only).
+// Attribution:    the user comes from the token APIM validated: AttributionMethod "GatewayJwt",
+//                 Confidence "Exact". A row without a user (there should be none) is
+//                 "Unattributed" with Confidence "None".
+// Pricing rule:   when Foundry saw more than one model in a response, each model's C4 tokens are
+//                 priced separately (PricingBasis "FoundryPerModel"); otherwise the gateway's
+//                 tokens are priced by the gateway's model (PricingBasis "Gateway"), with cached
+//                 input tokens from C4 when present. Prices: the latest row per ModelPrefix and the
+//                 longest prefix the model starts with; the long-context tier applies when a call's
+//                 input tokens exceed LongContextThreshold, as in the companion's fn_PricedUsage.
+//                 Unpriced models and ProvisionedManaged deployments get Cost 0 (UnpricedLines).
+// Cost:           (input - cached) x InputPer1M/1M + cached x CachedInputPer1M/1M + output x OutputPer1M/1M.
+let usage = fn6b_Usage(start, end)
+    | where TotalTokens > 0 or coalesce(FoundryInputTokens, 0) + coalesce(FoundryOutputTokens, 0) > 0;
+let single = usage
+    | where coalesce(FoundryModelCount, 0) <= 1
+    | extend
+        Model = iff(isnotempty(ModelName), ModelName, tostring(FoundryModels[0])),
+        InputTokens = tolong(PromptTokens),
+        OutputTokens = tolong(CompletionTokens),
+        CachedInputTokens = min_of(tolong(coalesce(FoundryCachedInputTokens, 0)), tolong(PromptTokens)),
+        PricingBasis = "Gateway";
+let multi = usage
+    | where FoundryModelCount > 1
+    | mv-expand Line = FoundryPerModel
+    | extend
+        Model = tostring(Line.Model),
+        InputTokens = tolong(Line.InputTokens),
+        OutputTokens = tolong(Line.OutputTokens),
+        CachedInputTokens = tolong(Line.CachedInputTokens),
+        PricingBasis = "FoundryPerModel";
+let lines = union single, multi
+    | project TimeGenerated, CorrelationId, UserOid, AgentName, Model, InputTokens, OutputTokens,
+        CachedInputTokens, PricingBasis;
+let prices = ModelPricing_CL
+    | summarize arg_max(TimeGenerated, *) by ModelPrefix
+    | where isnotempty(ModelPrefix)
+    | extend
+        LongContextThreshold = tolong(column_ifexists("LongContextThreshold", long(null))),
+        LongInputPer1M = todouble(column_ifexists("LongInputPer1M", real(null))),
+        LongCachedInputPer1M = todouble(column_ifexists("LongCachedInputPer1M", real(null))),
+        LongOutputPer1M = todouble(column_ifexists("LongOutputPer1M", real(null)))
+    | project ModelPrefix, DeploymentType, BaseInputPer1M = todouble(InputPer1M),
+        BaseCachedInputPer1M = todouble(CachedInputPer1M), BaseOutputPer1M = todouble(OutputPer1M),
+        Currency, LongContextThreshold, LongInputPer1M, LongCachedInputPer1M, LongOutputPer1M;
+let modelPrices = lines
+    | distinct Model
+    | extend JoinKey = 1
+    | join kind=inner (prices | extend JoinKey = 1) on JoinKey
+    | where Model startswith ModelPrefix
+    | extend PrefixLength = strlen(ModelPrefix)
+    | summarize arg_max(PrefixLength, ModelPrefix, DeploymentType, BaseInputPer1M, BaseCachedInputPer1M,
+        BaseOutputPer1M, Currency, LongContextThreshold, LongInputPer1M, LongCachedInputPer1M,
+        LongOutputPer1M) by Model
+    | project-away PrefixLength;
+let directory = UserDirectory_CL
+    | summarize arg_max(TimeGenerated, *) by UserId
+    | project UserOid = UserId, UserUpn, Department, DirectoryCostCenter = CostCenter;
+lines
+| join kind=leftouter modelPrices on Model
+| project-away Model1
+| extend LongContext = isnotnull(LongContextThreshold) and isnotnull(LongInputPer1M)
+    and isnotnull(LongCachedInputPer1M) and isnotnull(LongOutputPer1M) and InputTokens > LongContextThreshold
+| extend
+    InputPer1M = iff(LongContext, LongInputPer1M, BaseInputPer1M),
+    CachedInputPer1M = iff(LongContext, LongCachedInputPer1M, BaseCachedInputPer1M),
+    OutputPer1M = iff(LongContext, LongOutputPer1M, BaseOutputPer1M)
+| extend Priced = isnotempty(ModelPrefix) and DeploymentType != "ProvisionedManaged"
+| extend Cost = iff(Priced,
+    todouble(InputTokens - CachedInputTokens) * InputPer1M / 1000000.0
+      + todouble(CachedInputTokens) * CachedInputPer1M / 1000000.0
+      + todouble(OutputTokens) * OutputPer1M / 1000000.0,
+    0.0)
+| join kind=leftouter directory on UserOid
+| project-away UserOid1
+| extend
+    AttributionMethod = iff(isnotempty(UserOid), "GatewayJwt", "Unattributed"),
+    Confidence = iff(isnotempty(UserOid), "Exact", "None"),
+    CostCenter = iff(isempty(DirectoryCostCenter), "unassigned", DirectoryCostCenter)
+| summarize
+    Calls = dcount(CorrelationId),
+    InputTokens = sum(InputTokens),
+    CachedInputTokens = sum(CachedInputTokens),
+    OutputTokens = sum(OutputTokens),
+    Cost = sum(Cost),
+    Currency = take_anyif(Currency, isnotempty(Currency)),
+    UnpricedLines = countif(not(Priced))
+    by Day = startofday(TimeGenerated), UserOid, UserUpn, Department, CostCenter, AgentName, Model,
+        PricingBasis, AttributionMethod, Confidence
+| extend TotalTokens = InputTokens + OutputTokens
