@@ -12,6 +12,20 @@ connector calls run in a Power Platform delegated subnet and reach a **private A
 
 Nothing on the path is reachable from the public internet.
 
+![Method 6B: observability and chargeback](docs/images/method-06b-observability-chargeback.png)
+
+*Target architecture for a customer, shown as Contoso. This demo builds the path and capture points
+C2–C4, with these differences:*
+- *C1 (Copilot Studio events to Application Insights) is dropped (Q3): Copilot Studio can't send to
+  the private, Entra-only Application Insights.*
+- *The demo reuses the companion's internal-mode APIM (path A), not a Standard v2 APIM with an
+  inbound private endpoint. Paths B and C are supported and were checked with a throwaway Standard v2
+  deployment.*
+- *The phase 2 AI gateway (C5) isn't built.*
+- *The Agents usage report (C6) is an optional manual import.*
+
+The path as this demo builds it:
+
 ```mermaid
 flowchart LR
   U["Teams / Microsoft 365 Copilot"] --> CS["Copilot Studio agent<br/>(Managed Environment)"]
