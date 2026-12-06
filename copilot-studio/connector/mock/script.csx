@@ -9,14 +9,18 @@
 //   says whether previous_response_id arrived, so multi-turn wiring can be checked. It never
 //   echoes the user's message.
 // - 429 with Retry-After: 45 when the message contains #throttle (the gateway's llm-token-limit
-//   result when a user is over the limit).
+//   result when a user is over the per-minute limit).
+// - 403 with Retry-After: 60 when the message contains #quota (llm-token-limit's result when a
+//   user is over the token quota).
 // - 400 when the body asks for stream: true (the gateway rejects streaming).
+// The 429 and 403 bodies match what the real gateway returned (December 2026), plus "(mock)".
 // Learn: "Use custom code in a custom connector" (Script : ScriptBase, Context.Request,
 // CreateJsonContent, supported namespaces only).
 
 public class Script : ScriptBase
 {
     private const string ThrottleTrigger = "#throttle";
+    private const string QuotaTrigger = "#quota";
 
     public override async Task<HttpResponseMessage> ExecuteAsync()
     {
@@ -43,9 +47,8 @@ public class Script : ScriptBase
 
         if (input.IndexOf(ThrottleTrigger, StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            // Learn (llm-token-limit) documents the 429 and the Retry-After header, not the body.
-            // Copilot Studio puts the body after "Inner Error:" in System.Error.Message, and the On
-            // Error branch (topics/on-error.yaml) matches only the status, so the body text is free.
+            // Copilot Studio puts the body's message after "Inner Error:" in System.Error.Message;
+            // the On Error branches (topics/on-error.yaml) match the status code and this text.
             var throttled = Json((HttpStatusCode)429, new JObject
             {
                 ["statusCode"] = 429,
@@ -53,6 +56,17 @@ public class Script : ScriptBase
             });
             throttled.Headers.TryAddWithoutValidation("Retry-After", "45");
             return throttled;
+        }
+
+        if (input.IndexOf(QuotaTrigger, StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            var overQuota = Json(HttpStatusCode.Forbidden, new JObject
+            {
+                ["statusCode"] = 403,
+                ["message"] = "Token quota is exceeded. Try again in 60 seconds. (mock)",
+            });
+            overQuota.Headers.TryAddWithoutValidation("Retry-After", "60");
+            return overQuota;
         }
 
         var inputTokens = Math.Max(1, input.Length / 4);

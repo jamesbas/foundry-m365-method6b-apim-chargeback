@@ -1,24 +1,30 @@
 // Fixture test: fn6b_GatewayCalls (BUILD-SPEC 10). One row per foundry-agent call; the user comes
 // only from the gateway-call trace record; rejected calls keep a row with no user; other APIs are
 // ignored. Rows mirror the live TraceRecords shape (M5).
-let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic) [
+let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int, CallerIpAddress:string, TraceRecords:dynamic, LastErrorReason:string) [
     datetime(2026-12-01T10:00:00Z), "c-ok", "foundry-agent", 200, "10.251.0.5",
         dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}},
-                 {"message": "gateway-usage", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "responseId": "resp_1", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3", "remainingTokens": "1636"}}]),
+                 {"message": "gateway-usage", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-a", "agentName": "demo-prompt-agent", "responseId": "resp_1", "model": "gpt-4.1", "inputTokens": "361", "outputTokens": "3", "remainingTokens": "1636"}}]), "",
     datetime(2026-12-01T10:01:00Z), "c-throttled", "foundry-agent", 429, "10.252.0.6",
-        dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}}]),
-    datetime(2026-12-01T10:02:00Z), "c-401", "foundry-agent", 401, "10.251.0.5", dynamic(null),
+        dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}}]), "OpenAITokenLimitExceeded",
+    datetime(2026-12-01T10:01:30Z), "c-quota", "foundry-agent", 403, "10.252.0.6",
+        dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent", "authMode": "gatewayAudience"}}]), "OpenAITokenQuotaExceeded",
+    datetime(2026-12-01T10:01:40Z), "c-403-backend", "foundry-agent", 403, "10.252.0.6",
+        dynamic([{"message": "gateway-call", "severity": "Information", "source": "foundry-agent-gateway", "metadata": {"userOid": "oid-b", "agentName": "demo-prompt-agent", "authMode": "userPassthrough"}}]), "",
+    datetime(2026-12-01T10:02:00Z), "c-401", "foundry-agent", 401, "10.251.0.5", dynamic(null), "TokenNotPresent",
     datetime(2026-12-01T10:03:00Z), "c-other-api", "some-other-api", 200, "10.0.0.4",
-        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-x"}}]),
-    datetime(2026-12-02T10:00:00Z), "c-out-of-range", "foundry-agent", 200, "10.251.0.5", dynamic([])
+        dynamic([{"message": "gateway-call", "metadata": {"userOid": "oid-x"}}]), "",
+    datetime(2026-12-02T10:00:00Z), "c-out-of-range", "foundry-agent", 200, "10.251.0.5", dynamic([]), ""
 ];
 //#FUNCTIONS
 let calls = fn6b_GatewayCalls(datetime(2026-12-01), datetime(2026-12-02) - 1s);
 let ok = calls | where CorrelationId == "c-ok";
 union
-    (print Check = "one row per foundry-agent call in range", Passed = toscalar(calls | count) == 3, Detail = strcat("rows=", toscalar(calls | count))),
+    (print Check = "one row per foundry-agent call in range", Passed = toscalar(calls | count) == 5, Detail = strcat("rows=", toscalar(calls | count))),
     (print Check = "user from the gateway-call trace", Passed = toscalar(ok | project UserOid) == "oid-a", Detail = toscalar(ok | project UserOid)),
     (print Check = "response id from the gateway-usage trace", Passed = toscalar(ok | project ResponseId) == "resp_1", Detail = toscalar(ok | project ResponseId)),
     (print Check = "429 flagged as throttled", Passed = toscalar(calls | where CorrelationId == "c-throttled" | project IsThrottled) == true, Detail = ""),
+    (print Check = "quota 403 flagged, not throttled", Passed = toscalar(calls | where CorrelationId == "c-quota" | project IsQuotaExceeded and not(IsThrottled)) == true, Detail = ""),
+    (print Check = "other 403 isn't quota", Passed = toscalar(calls | where CorrelationId == "c-403-backend" | project IsQuotaExceeded) == false, Detail = ""),
     (print Check = "rejected call kept without a user", Passed = toscalar(calls | where CorrelationId == "c-401" | project UserOid) == "", Detail = ""),
     (print Check = "remaining tokens from the usage trace", Passed = toscalar(ok | project RemainingTokens) == 1636, Detail = tostring(toscalar(ok | project RemainingTokens)))

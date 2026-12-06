@@ -2089,8 +2089,8 @@ def apim_path(apim: Json) -> tuple[str, str]:
     if sku.lower() not in APIM_PE_SKUS:
         return "", f"the {sku} tier doesn't support an inbound private endpoint"
     if sku.lower() in APIM_V2_SKUS:
-        # VERIFY: v2 outbound integration is virtualNetworkType External plus a subnet (Learn calls
-        # it "external virtual network integration"; check the ARM reference for the API version).
+        # v2 outbound integration shows as virtualNetworkType External plus a subnet (a Standard v2
+        # deployment of modules/apim-new.bicep, December 2026); a subnet means it's integrated.
         if integrated:
             return "B", ""
         return (

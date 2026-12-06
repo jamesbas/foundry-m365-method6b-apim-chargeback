@@ -132,7 +132,8 @@ def render_mock(
     api["info"]["title"] = MOCK_TITLE
     api["info"]["description"] = (
         "Test only: a stand-in for the Method 6B gateway. Custom code answers every call "
-        "(200, or 429 when the message contains #throttle); nothing leaves Power Platform."
+        "(200, 429 when the message contains #throttle, 403 when it contains #quota); nothing "
+        "leaves Power Platform."
     )
     api.pop("securityDefinitions", None)
     api.pop("security", None)

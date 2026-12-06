@@ -206,7 +206,7 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "let u = fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nlet cb = fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nunion\n    (print Order = 1, Metric = \"Calls\", Value = todouble(toscalar(u | count))),\n    (print Order = 2, Metric = \"Users\", Value = todouble(toscalar(u | where isnotempty(UserOid) | summarize dcount(UserOid)))),\n    (print Order = 3, Metric = \"Total tokens\", Value = todouble(toscalar(cb | summarize sum(TotalTokens)))),\n    (print Order = 4, Metric = \"Estimated cost\", Value = todouble(toscalar(cb | summarize sum(Cost)))),\n    (print Order = 5, Metric = \"Throttled calls (429)\", Value = todouble(toscalar(u | where IsThrottled | count)))\n| order by Order asc\n| project Metric, Value = coalesce(Value, 0.0)",
+              "query": "let u = fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nlet cb = fn6b_Chargeback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nunion\n    (print Order = 1, Metric = \"Calls\", Value = todouble(toscalar(u | count))),\n    (print Order = 2, Metric = \"Users\", Value = todouble(toscalar(u | where isnotempty(UserOid) | summarize dcount(UserOid)))),\n    (print Order = 3, Metric = \"Total tokens\", Value = todouble(toscalar(cb | summarize sum(TotalTokens)))),\n    (print Order = 4, Metric = \"Estimated cost\", Value = todouble(toscalar(cb | summarize sum(Cost)))),\n    (print Order = 5, Metric = \"Throttled calls (429)\", Value = todouble(toscalar(u | where IsThrottled | count))),\n    (print Order = 6, Metric = \"Quota exceeded (403)\", Value = todouble(toscalar(u | where IsQuotaExceeded | count)))\n| order by Order asc\n| project Metric, Value = coalesce(Value, 0.0)",
               "size": 0,
               "title": "Totals for the time range",
               "queryType": 0,
@@ -280,7 +280,7 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where IsThrottled\n| summarize Throttled = count(), LastThrottled = max(TimeGenerated) by UserOid, AgentName\n| order by Throttled desc",
+              "query": "fn6b_Usage({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}))\n| where IsThrottled or IsQuotaExceeded\n| summarize Throttled = countif(IsThrottled), QuotaExceeded = countif(IsQuotaExceeded), LastRejected = max(TimeGenerated) by UserOid, AgentName\n| order by Throttled desc, QuotaExceeded desc",
               "size": 0,
               "title": "Throttled calls (429) by user",
               "queryType": 0,

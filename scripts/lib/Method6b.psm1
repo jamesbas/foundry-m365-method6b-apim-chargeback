@@ -121,30 +121,38 @@ function Get-FoundryAgentList {
     $Endpoint = $Endpoint.TrimEnd('/')
     $token = Invoke-NativeCommand -FilePath 'az' -ArgumentList @('account', 'get-access-token', '--scope', 'https://ai.azure.com/.default', '--query', 'accessToken', '--output', 'tsv')
     if ($token.ExitCode -ne 0) { return @{ reachable = $false; message = "Couldn't get a Foundry token: $($token.StdErr)" } }
+    # The list is an OpenAI-style list object {object, data, first_id, last_id, has_more} that pages
+    # with after=<last_id>, and each item has versions.latest (checked live, December 2026).
+    # definition.kind and definition.model match the companion's scripts/60-direct-control-calls.py.
+    $items = [System.Collections.Generic.List[hashtable]]::new()
+    $after = ''
     try {
-        $response = Invoke-WebRequest -Uri "$Endpoint/agents?api-version=v1" -Headers @{ Authorization = "Bearer $($token.StdOut)" } -TimeoutSec 20 -SkipHttpErrorCheck
-    } catch {
-        return @{ reachable = $false; message = "$script:NotInVnetMessage. Couldn't connect to the project endpoint ($($_.Exception.GetType().Name))" }
+        for ($page = 1; $page -le 50; $page++) {
+            $url = "$Endpoint/agents?api-version=v1" + $(if ($after) { "&after=$([uri]::EscapeDataString($after))" } else { '' })
+            try {
+                $response = Invoke-WebRequest -Uri $url -Headers @{ Authorization = "Bearer $($token.StdOut)" } -TimeoutSec 20 -SkipHttpErrorCheck
+            } catch {
+                return @{ reachable = $false; message = "$script:NotInVnetMessage. Couldn't connect to the project endpoint ($($_.Exception.GetType().Name))" }
+            }
+            if ($response.StatusCode -eq 403 -and $response.Content -match 'Public access is disabled') {
+                return @{ reachable = $false; message = "$script:NotInVnetMessage. The project endpoint is private" }
+            }
+            if ($response.StatusCode -ge 400) {
+                return @{ reachable = $false; message = "Listing agents returned HTTP $($response.StatusCode)" }
+            }
+            $body = ConvertFrom-JsonText $response.Content
+            foreach ($a in @($body['data'])) {
+                if (-not $a) { continue }
+                $latest = if ($a['versions']) { $a['versions']['latest'] } else { $null }
+                $definition = if ($latest -and $latest['definition']) { $latest['definition'] } else { @{} }
+                $items.Add(@{ name = [string]$a['name']; kind = [string]$definition['kind']; model = [string]$definition['model'] })
+            }
+            $after = [string]$body['last_id']
+            if (-not $body['has_more'] -or -not $after) { break }
+        }
     } finally {
         Remove-Variable token -ErrorAction SilentlyContinue
     }
-    if ($response.StatusCode -eq 403 -and $response.Content -match 'Public access is disabled') {
-        return @{ reachable = $false; message = "$script:NotInVnetMessage. The project endpoint is private" }
-    }
-    if ($response.StatusCode -ge 400) {
-        return @{ reachable = $false; message = "Listing agents returned HTTP $($response.StatusCode)" }
-    }
-    # versions.latest.definition is confirmed live on GET /agents/{name} (scripts/20-ensure-agent.py,
-    # M5); kind matches the companion's scripts/60-direct-control-calls.py. VERIFY: paging on the
-    # cloud list endpoint. Learn's Foundry Local agents reference shows the list object
-    # {data, first_id, last_id, has_more}; the Microsoft Foundry REST reference doesn't say.
-    $body = ConvertFrom-JsonText $response.Content
-    $items = foreach ($a in @($body['data'])) {
-        $latest = if ($a['versions']) { $a['versions']['latest'] } else { $null }
-        $definition = if ($latest -and $latest['definition']) { $latest['definition'] } else { @{} }
-        @{ name = [string]$a['name']; kind = [string]$definition['kind']; model = [string]$definition['model'] }
-    }
-    if ($body['has_more']) { Write-Warning 'The agent list has more pages; only the first page was read.' }
     return @{ reachable = $true; items = @($items) }
 }
 

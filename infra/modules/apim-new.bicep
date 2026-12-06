@@ -15,9 +15,8 @@ param location string
 param tags object
 
 // Bicep's type catalog has 'PremiumV2' in the SKU enum of 2025-09-01-preview, alongside StandardV2
-// and BasicV2; the newest stable version, 2024-05-01, lacks it (the property also accepts other
-// strings). VERIFY: whether the resource provider accepts PremiumV2 on 2024-05-01; if it rejects it,
-// move this resource to 2025-09-01-preview.
+// and BasicV2; the newest stable version, 2024-05-01, lacks it, but the property accepts other
+// strings and the resource provider accepted a PremiumV2 PUT on 2024-05-01 (December 2026).
 @allowed([
   'StandardV2'
   'PremiumV2'
@@ -32,7 +31,7 @@ param publisherEmail string
 @description('Publisher name.')
 param publisherName string = 'Method 6B demo'
 
-@description('Outbound integration subnet, delegated to Microsoft.Web/serverFarms.')
+@description('Outbound integration subnet, delegated to Microsoft.Web/serverFarms (Standard v2) or Microsoft.ApiManagement/service (Premium v2).')
 param outboundSubnetId string
 
 resource apim 'Microsoft.ApiManagement/service@2024-05-01' = {
@@ -47,8 +46,9 @@ resource apim 'Microsoft.ApiManagement/service@2024-05-01' = {
   properties: {
     publisherEmail: publisherEmail
     publisherName: publisherName
-    // VERIFY: outbound VNet integration on v2 is virtualNetworkType External plus the subnet (Learn:
-    // "configure external virtual network integration"). Check the ARM reference for this API version.
+    // Outbound VNet integration on v2 is virtualNetworkType External plus the subnet: a Standard v2
+    // deployment of this module took both and kept them (December 2026), and Standard v2 has no
+    // injection mode.
     virtualNetworkType: 'External'
     virtualNetworkConfiguration: { subnetResourceId: outboundSubnetId }
     publicNetworkAccess: 'Enabled'

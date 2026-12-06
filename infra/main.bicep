@@ -47,7 +47,7 @@ param apimName string = ''
 param apimPath string = ''
 
 // SKU names StandardV2 and PremiumV2: Bicep's type catalog (Microsoft.ApiManagement/service
-// @2025-09-01-preview). See modules/apim-new.bicep for the API version caveat.
+// @2025-09-01-preview); the resource provider also accepts both on 2024-05-01 (December 2026).
 @description('Path C only: SKU of the APIM created here.')
 param apimSku string = 'StandardV2'
 

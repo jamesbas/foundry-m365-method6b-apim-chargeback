@@ -1,21 +1,23 @@
-# On Error system topic with a token-limit branch (BUILD-SPEC 8.3, copilot-studio/README.md step 8).
+# On Error system topic with token-limit branches (BUILD-SPEC 8.3, copilot-studio/README.md step 8).
 # Topics > System > On Error > More (...) > Open code editor, replace everything with this file,
 # then Save. It's the default On Error topic (as Copilot Studio exported it in December 2026) with
-# one branch added at the top.
+# one condition group added at the top.
 #
 # A connector action that gets an HTTP error doesn't return to the topic: Copilot Studio raises
 # the error and runs On Error. Checked with the mock connector in December 2026:
 #   System.Error.Code    = ConnectorRequestFailure
 #   System.Error.Message = The connector '<connector>' returned an HTTP error with code 429.
-#                          Inner Error: <the gateway's message>
-# The branch matches "code 429" in that message, so it relies on that wording. Only the per-minute
-# limit returns 429; a TOKEN_QUOTA_PER_USER breach returns 403 (Learn, llm-token-limit) and falls
-# through to the generic message (README, Per-user enforcement).
-# VERIFY: Learn doesn't document the System.Error.Message format; recheck it after Copilot Studio
-# updates (the mock's #throttle message reproduces it).
+#                          Inner Error: <the "message" field of the gateway's error body>
+# - tokenLimitReached matches "code 429": the per-minute limit. Tested with the mock's #throttle.
+# - tokenQuotaReached matches "code 403" plus "Token quota is exceeded": the TOKEN_QUOTA_PER_USER
+#   quota. That's the message the real gateway returned with its 403 (December 2026); a 403 alone
+#   can also be a Foundry role denial in userPassthrough mode, so the text is matched too.
+# VERIFY: tokenQuotaReached hasn't run in Copilot Studio yet (test it with the mock's #quota). Learn
+# doesn't document the System.Error.Message format; recheck both branches after Copilot Studio
+# updates.
 #
-# The default topic logs System.Error.Message in the OnErrorLog custom event. For a 429 that's the
-# gateway's message, which holds no prompt or reply text.
+# The default topic logs System.Error.Message in the OnErrorLog custom event. For a 429 or a quota
+# 403 that's the gateway's message, which holds no prompt or reply text.
 kind: AdaptiveDialog
 startBehavior: UseLatestPublishedContentAndCancelOtherTopics
 beginDialog:
@@ -36,6 +38,13 @@ beginDialog:
             - kind: SendActivity
               id: sendTokenLimit
               activity: You've reached your token limit for now. Please try again in a minute.
+
+        - id: tokenQuotaReached
+          condition: ="code 403" in System.Error.Message && "Token quota is exceeded" in System.Error.Message
+          actions:
+            - kind: SendActivity
+              id: sendTokenQuota
+              activity: You've used your token quota for this period. Please try again later.
 
       elseActions:
         - kind: ConditionGroup

@@ -212,18 +212,21 @@ azd provision
 ```
 
 A quota breach isn't a 429. Learn ("Limit large language model API token usage"): "When a
-specified quota is exceeded, the caller receives a 403 Forbidden response status code." With
-`TOKEN_QUOTA_PER_USER` set, the On Error token-limit branch, `IsThrottled` in `fn6b_GatewayCalls`
-and the workbook's throttling counts see only the per-minute 429s; a quota breach shows as the
-generic error and a 403. A 403 can also come from Foundry (for example a missing role in
-userPassthrough mode), so nothing here treats every 403 as a quota breach.
-<!-- VERIFY: the body llm-token-limit returns with a quota 403, before matching on it in on-error.yaml or fn6b_GatewayCalls. -->
+specified quota is exceeded, the caller receives a 403 Forbidden response status code." Checked
+on the gateway in December 2026 with a 500-token hourly quota: the third call got **403** with
+`Retry-After` and the body `{"statusCode": 403, "message": "Token quota is exceeded. Try again in
+24 seconds."}`. `ApiManagementGatewayLogs` records `LastErrorReason = OpenAITokenQuotaExceeded`
+for it (`OpenAITokenLimitExceeded` for the 429s), so `fn6b_GatewayCalls` flags it as
+`IsQuotaExceeded`, separate from `IsThrottled`, and the workbook counts both. Other 403s, such as a
+Foundry role denial in userPassthrough mode, aren't flagged.
 
 In Copilot Studio, the On Error system topic tells the user they've reached their token limit
-and to try again in a minute ([copilot-studio/topics/on-error.yaml](copilot-studio/topics/on-error.yaml)).
-A connector call that gets a 429 doesn't return to the "Ask Foundry" topic; Copilot Studio runs
-On Error with `ConnectorRequestFailure` and a message that includes "code 429". Checked with the
-mock connector in December 2026.
+(429) or used their quota (403 with "Token quota is exceeded")
+([copilot-studio/topics/on-error.yaml](copilot-studio/topics/on-error.yaml)). A connector call
+that gets an HTTP error doesn't return to the "Ask Foundry" topic; Copilot Studio runs On Error
+with `ConnectorRequestFailure` and a message that includes the status code and the gateway's
+message. The 429 branch was checked with the mock connector in December 2026; the quota branch
+hasn't run in Copilot Studio yet.
 
 ## Chargeback
 
@@ -237,7 +240,7 @@ mock connector in December 2026.
 
 The workbook, "Method 6B chargeback (<environment>)", has six tabs:
 
-- **Overview:** calls, users, tokens and cost by day; 429s by user.
+- **Overview:** calls, users, tokens and cost by day; 429s and quota 403s by user.
 - **Per-user chargeback:** by user, cost center, agent and model.
 - **Enforcement:** tokens left and 429s over time.
 - **Reconciliation:** gateway vs Foundry token counts.
@@ -334,14 +337,11 @@ token with 401 (runbook section 9).
 
 **VERIFY items still open:**
 
-- The `System.Error.Message` wording the On Error token-limit branch matches ("code 429").
-- The body of `llm-token-limit`'s quota 403 (a quota breach isn't a 429).
+- The `System.Error.Message` wording the On Error branches match ("code 429"; "code 403" with
+  "Token quota is exceeded"). The quota branch hasn't run in Copilot Studio yet.
 - `AppEvents` property names once the agent sends events.
 - Which application owns `https://ai.azure.com`, for the connector app's `userPassthrough`
   permission (V6). The audience and the `user_impersonation` scope are confirmed.
-- Paths B and C: `virtualNetworkType` for v2 outbound integration, `PremiumV2` on API version
-  2024-05-01, and disabling public access on Standard v2 by REST.
-- Paging of the cloud agent list endpoint.
 - When a newly imported solution appears in the agent's Solution list, and the YAML name of the
   End user credentials setting.
 - The field that joins a model-gateway (C5) row to an agent response.
@@ -349,7 +349,10 @@ token with 401 (runbook section 9).
 Each one is marked `VERIFY` where it's used. Resolved in December 2026 and recorded where they're
 used: the `userPassthrough` token audience and scope, v2 outbound subnet delegation and size,
 Power Platform delegated subnet sizing, how data policies classify custom connectors, the
-`PremiumV2` SKU name and the `largeLanguageModel` diagnostic setting.
+`largeLanguageModel` diagnostic setting, the quota 403 (body and `LastErrorReason`), agent-list
+paging, and paths B and C (a throwaway Standard v2 deployment of `modules/apim-new.bicep` with the
+private endpoint module took `virtualNetworkType: External` plus the subnet and the
+`publicNetworkAccess` PATCH, and the resource provider accepted `PremiumV2` on 2024-05-01).
 
 ## License
 

@@ -182,8 +182,9 @@ if ($path -eq 'B') {
     Invoke-Ledger @('add-children', '--ledger', $ledger, '--source', 'scripts/10-apim-private.ps1', '--children', $children)
 }
 
-# VERIFY: Learn documents the REST Update (PATCH publicNetworkAccess) for classic and Premium v2
-# instances and the portal for Standard v2. Confirm the PATCH is accepted for Standard v2.
+# Learn documents the REST Update (PATCH publicNetworkAccess) for classic and Premium v2 and the
+# portal for Standard v2. This PATCH on 2024-05-01 also worked on a Standard v2 instance with an
+# approved private endpoint (December 2026).
 $bodyFile = New-TemporaryFile
 try {
     Set-Content -Path $bodyFile -Value '{"properties":{"publicNetworkAccess":"Disabled"}}' -Encoding utf8NoBOM

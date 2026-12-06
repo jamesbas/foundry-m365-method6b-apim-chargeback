@@ -3,7 +3,8 @@
 //                 including rejected calls (401, 404, 429), which have no user.
 // Parameters:     start:datetime, end:datetime.
 // Output:         TimeGenerated, CorrelationId, UserOid, AgentName, ResponseId, ResponseCode,
-//                 IsThrottled, RemainingTokens (llm-token-limit's allowance left when the call was
+//                 IsThrottled (the per-minute limit: 429), IsQuotaExceeded (the token quota: 403),
+//                 RemainingTokens (llm-token-limit's allowance left when the call was
 //                 admitted; null for older calls and rejected calls), CallerIpAddress.
 // Capture points: C2. UserOid comes only from the gateway-call trace record, which the policy
 //                 writes after validate-azure-ad-token, from the validated token's oid claim.
@@ -13,6 +14,9 @@
 //   agentName, responseId, model, inputTokens, outputTokens, remainingTokens).
 // CallerIpAddress is the address Power Platform calls from: a delegated subnet address once the
 // enterprise policy is linked (V10).
+// llm-token-limit sets LastErrorReason (checked on live rows, December 2026):
+// OpenAITokenLimitExceeded with 429 (tokens per minute) and OpenAITokenQuotaExceeded with 403
+// (token quota). Other 403s, such as a Foundry role denial in userPassthrough mode, aren't quota.
 ApiManagementGatewayLogs
 | where TimeGenerated between (start .. end)
 | where ApiId == "foundry-agent"
@@ -32,5 +36,6 @@ ApiManagementGatewayLogs
     ResponseId,
     ResponseCode = toint(ResponseCode),
     IsThrottled = toint(ResponseCode) == 429,
+    IsQuotaExceeded = toint(ResponseCode) == 403 and tostring(column_ifexists("LastErrorReason", "")) == "OpenAITokenQuotaExceeded",
     RemainingTokens,
     CallerIpAddress

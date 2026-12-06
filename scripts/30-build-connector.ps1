@@ -16,8 +16,9 @@
 
     -Mock: renders and deploys the test-only "Foundry Gateway 6B Mock" instead: the same
     operation and schemas, no authentication, and custom code (copilot-studio/connector/mock/
-    script.csx) that answers like the gateway (200, 429 with Retry-After for #throttle, 400 for
-    stream: true) without calling anything. Needs no Azure values, VNet link or Entra app, so the
+    script.csx) that answers like the gateway (200, 429 with Retry-After for #throttle, 403 for
+    #quota, 400 for stream: true) without calling anything. Needs no Azure values, VNet link or
+    Entra app, so the
     Copilot Studio agent and topic can be built in any Power Platform environment. Use it in a
     separate solution, never in place of the real connector.
 
@@ -225,7 +226,7 @@ if ($connectorId) {
 Write-Host ''
 if ($Mock) {
     Write-Host 'Next (Copilot Studio): build the agent and the Ask Foundry topic against this connector (copilot-studio/README.md, "Try it with the mock").' -ForegroundColor Yellow
-    Write-Host 'The connection needs no sign-in. Send a message containing #throttle to get the 429 path.'
+    Write-Host 'The connection needs no sign-in. Send a message containing #throttle for the 429 path, or #quota for the quota 403.'
     return
 }
 Write-Host 'Manual steps (maker portal, then a tenant admin):' -ForegroundColor Yellow

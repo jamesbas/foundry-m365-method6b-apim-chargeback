@@ -56,7 +56,7 @@ FIXTURE_PREFIX = "fixture_"
 TABLE_SCHEMAS: dict[str, str] = {
     "ApiManagementGatewayLogs": (
         "TimeGenerated:datetime, CorrelationId:string, ApiId:string, ResponseCode:int,"
-        " CallerIpAddress:string, TraceRecords:dynamic"
+        " CallerIpAddress:string, TraceRecords:dynamic, LastErrorReason:string"
     ),
     "ApiManagementGatewayLlmLog": (
         "TimeGenerated:datetime, CorrelationId:string, PromptTokens:int, CompletionTokens:int,"

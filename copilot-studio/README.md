@@ -68,13 +68,14 @@ solution in this folder is imported with `scripts/35-import-solution.ps1`.
    Then, if you want the telemetry events, add **Log custom event** `foundry.call.end` after
    *setResponseId* with the same IDs as step 5 plus `responseId` = `Topic.AgentReply.id` and
    `status` = `Topic.AgentReply.status`.
-8. **Token limit (429).** A connector action that gets an HTTP error doesn't return to the topic:
-   Copilot Studio stops it and runs the **On Error** system topic, with `System.Error.Code` =
-   `ConnectorRequestFailure` and `System.Error.Message` = "The connector '...' returned an HTTP
-   error with code 429. Inner Error: ...". Open **Topics > System > On Error > Open code editor**,
-   replace everything with `topics/on-error.yaml`, and save. It's the default topic plus a first
-   branch that tells the user they've reached their token limit and to try again in a minute.
-   Checked with the mock in December 2026.
+8. **Token limits (429 and quota 403).** A connector action that gets an HTTP error doesn't return
+   to the topic: Copilot Studio stops it and runs the **On Error** system topic, with
+   `System.Error.Code` = `ConnectorRequestFailure` and `System.Error.Message` = "The connector
+   '...' returned an HTTP error with code 429. Inner Error: ...". Open **Topics > System > On
+   Error > Open code editor**, replace everything with `topics/on-error.yaml`, and save. It's the
+   default topic plus two branches at the top: the per-minute limit (429; checked with the mock in
+   December 2026) and the token quota (403 with "Token quota is exceeded", the real gateway's
+   message; not yet run in Copilot Studio).
 9. **Telemetry settings.** Leave **Log conversation details** and **Log sensitive Activity
    properties** off. The Application Insights connection is set in M7 (BUILD-SPEC 7.8).
 10. **Publish and share** (manual): publish, add the Teams and Microsoft 365 Copilot channel, share
@@ -92,6 +93,7 @@ schemas as the real one, no authentication, and custom code that answers like th
   `previous_response_id` arrived, so you can see multi-turn wiring work. It never echoes the
   message.
 - **429** with `Retry-After: 45` when the message contains `#throttle`.
+- **403** with `Retry-After: 60` and "Token quota is exceeded" when it contains `#quota`.
 - **400** for `stream: true`.
 
 Two things in the environment decide whether this works:
