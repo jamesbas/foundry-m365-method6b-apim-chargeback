@@ -1,3 +1,5 @@
+![Method 6B: private path, verified users, per-user limits](docs/images/banner.jpg)
+
 # Foundry agents in Microsoft 365 Copilot and Teams through Copilot Studio and a private APIM (Method 6B)
 
 Microsoft 365 Copilot and Teams can only call agent endpoints on the public internet, so a
