@@ -1,11 +1,53 @@
 # Ask Foundry topic (BUILD-SPEC 8.3): starting YAML for the Copilot Studio code editor.
-# Paste it into a new blank topic (Topics > Add a topic > From blank > More (...) > Open code editor),
-# then add the three designer nodes marked [designer] (copilot-studio/README.md, steps 5 to 8).
-# The node kinds below (AdaptiveDialog, OnRecognizedIntent, SetVariable, SendActivity) are from
-# Learn's topic YAML examples. The connector call and the "Log custom event" nodes are added in
-# the designer because Learn doesn't document their YAML; after the agent works,
-# scripts/35-import-solution.ps1 -Export puts the full topic, as Copilot Studio wrote it, in the repo.
-# Custom events carry IDs only, never message text.
+# Topics > Add a topic > From blank > More (...) > Open code editor, replace everything with this
+# file, then Save and name the topic "Ask Foundry". Checked in Copilot Studio (December 2026): this
+# YAML saves as is. Write the trigger in block style; the editor rejected the one-line flow form
+# of intent ("Unknown element at path BeginDialog.Intent").
+#
+# Then add the connector node in the designer: + below setQuestion > Add a tool > Connector >
+# Foundry Agent Gateway 6B (or Foundry Gateway 6B Mock) > Ask the Foundry agent. That creates the
+# connection and the connection reference, which are specific to the environment, so they can't be
+# in this file. A pasted node can't refer to Topic.AgentReply before the connector node that creates
+# it exists (the editor reports "Identifier not recognized" / PowerFxError).
+#
+# Once the connector node is there, reopen the code editor. Checked with the mock in December 2026,
+# Copilot Studio writes it like this; edit it and append the last two nodes:
+#
+#    - kind: InvokeConnectorAction
+#      id: invokeConnectorAction_<generated>
+#      input:
+#        binding:
+#          input: =Topic.Question                              # Message
+#          previous_response_id: =Global.FoundryResponseId     # add: Previous response id
+#      output:
+#        kind: SingleVariableOutputBinding
+#        variable: Topic.AgentReply                            # the designer names it Topic.InvokeAgent
+#      connectionReference: <generated>                        # keep as written
+#      connectionProperties:
+#        mode: Invoker                                         # the default (End user credentials)
+#      operationId: InvokeAgent
+#
+# VERIFY: Learn says End user credentials is the default for connectors but doesn't name the YAML
+# value; this node kept the default and saved as mode: Invoker.
+#
+#    - kind: SetVariable
+#      id: setResponseId
+#      variable: Global.FoundryResponseId
+#      value: =Topic.AgentReply.id
+#
+#    - kind: SendActivity
+#      id: sendReply
+#      activity: "{Topic.AgentReply.output_text}"
+#
+# Optional telemetry nodes, added in the designer (Log custom event): "foundry.call.start" before the
+# connector node with userId = System.User.Id (the token's sub claim, not the object ID),
+# conversationId = System.Conversation.Id and agentName; "foundry.call.end" after setResponseId with
+# the same IDs plus responseId = Topic.AgentReply.id and status = Topic.AgentReply.status. No
+# message text.
+#
+# A 429 from the gateway doesn't come back to this topic; Copilot Studio runs On Error. Use
+# topics/on-error.yaml for the token-limit message. scripts/35-import-solution.ps1 -Export puts the
+# full topics, as Copilot Studio saved them, in the repo.
 kind: AdaptiveDialog
 beginDialog:
   kind: OnRecognizedIntent
@@ -24,21 +66,5 @@ beginDialog:
       variable: init:Topic.Question
       value: =System.Activity.Text
 
-    # [designer] Log custom event "foundry.call.start" with properties: userId = System.User.Id
-    #            (the token's sub claim, not the object ID), conversationId = System.Conversation.Id,
-    #            agentName = the connector's agent. No message text.
-    # [designer] Call an action > Foundry Agent Gateway 6B > Ask the Foundry agent (InvokeAgent):
-    #            Message = Topic.Question, Previous response id = Global.FoundryResponseId,
-    #            output to Topic.AgentReply. End user credentials.
-
-    - kind: SetVariable
-      id: keepResponseId
-      variable: Global.FoundryResponseId
-      value: =Topic.AgentReply.id
-
-    # [designer] Log custom event "foundry.call.end" with the same IDs plus
-    #            responseId = Topic.AgentReply.id and status = Topic.AgentReply.status.
-
-    - kind: SendActivity
-      id: sendReply
-      activity: "{Topic.AgentReply.output_text}"
+inputType: {}
+outputType: {}

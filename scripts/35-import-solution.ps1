@@ -70,7 +70,7 @@ function Get-SolutionVersion([string]$EnvironmentId, [string]$Name) {
     <# The solution's version in the environment, or '' if it isn't there. Parses the pac table output. #>
     $line = (Invoke-Pac @('solution', 'list', '--environment', $EnvironmentId)) -split "`n" | Where-Object { $_ -match "^\s*$([regex]::Escape($Name))\s" } | Select-Object -First 1
     if (-not $line) { return '' }
-    $version = [regex]::Match($line, '\b\d+\.\d+\.\d+\.\d+\b').Value
+    $version = [regex]::Matches($line, '(?<=\s)\d+(?:\.\d+){1,3}(?=\s)') | Select-Object -Last 1 | ForEach-Object Value
     return $(if ($version) { $version } else { 'present' })
 }
 
@@ -103,7 +103,7 @@ if ($Export) {
     Get-ChildItem $SolutionDir -Force | Where-Object { $_.Name -ne '.gitkeep' } | Remove-Item -Recurse -Force
     Copy-Item (Join-Path $staging '*') $SolutionDir -Recurse -Force
     Remove-Item $staging -Recurse -Force
-    Write-Host "Exported $name ($(Get-SolutionVersion $envId $name)) into copilot-studio/solution. Review with git diff, then commit." -ForegroundColor Green
+    Write-Host "Exported $name ($(Get-SolutionVersion $envId $name)) into $([IO.Path]::GetRelativePath($RepoRoot, $SolutionDir)). Review with git diff, then commit." -ForegroundColor Green
     return
 }
 

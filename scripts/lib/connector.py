@@ -56,7 +56,7 @@ def resource_and_scope(auth_mode: str, gateway_app_id: str) -> tuple[str, str]:
             )
         return f"api://{gateway_app_id}", f"api://{gateway_app_id}/Agent.Invoke"
     if auth_mode == "userPassthrough":
-        # VERIFY: the delegated permission name on https://ai.azure.com (V6).
+        # An Azure CLI token for https://ai.azure.com carries scp user_impersonation (V6, December 2026).
         return FOUNDRY_RESOURCE, f"{FOUNDRY_RESOURCE}/user_impersonation"
     raise ConnectorError(f"Unknown auth mode '{auth_mode}'.")
 

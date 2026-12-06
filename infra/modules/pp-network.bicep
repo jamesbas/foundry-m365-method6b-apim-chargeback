@@ -82,8 +82,9 @@ var apimRules = empty(apimPrivateIpAddress)
       }
     ]
 
-// VERIFY: whether Power Platform VNet support needs any other outbound service tag. Learn's VNet
-// support overview lists none (it allows NSGs to monitor outbound traffic from delegated subnets).
+// Learn's VNet support overview (checked December 2026) lists no outbound service tags that VNet
+// support needs. These rules deny only other VNet destinations; internet-bound traffic keeps the
+// NSG's default allow.
 var baseRules = [
   {
     name: 'Allow-Https-To-EntraId'

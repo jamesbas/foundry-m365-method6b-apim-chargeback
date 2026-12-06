@@ -43,8 +43,9 @@ public class Script : ScriptBase
 
         if (input.IndexOf(ThrottleTrigger, StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            // VERIFY: the body APIM's llm-token-limit returns with a 429; the topic should rely only
-            // on the status code and the Retry-After header.
+            // Learn (llm-token-limit) documents the 429 and the Retry-After header, not the body.
+            // Copilot Studio puts the body after "Inner Error:" in System.Error.Message, and the On
+            // Error branch (topics/on-error.yaml) matches only the status, so the body text is free.
             var throttled = Json((HttpStatusCode)429, new JObject
             {
                 ["statusCode"] = 429,

@@ -41,7 +41,8 @@ PP_POLICY_KIND = "NetworkInjection"
 # Tiers that support an inbound private endpoint (BUILD-SPEC 3, Learn "Connect privately to API
 # Management by using an inbound private endpoint"). The SKU names come from the
 # Microsoft.ApiManagement/service@2024-05-01 schema.
-# VERIFY: the ARM SKU name for Premium v2 (absent from 2024-05-01; assumed 'PremiumV2').
+# The ARM SKU name for Premium v2 is 'PremiumV2' (Bicep's type catalog, Microsoft.ApiManagement/
+# service@2025-09-01-preview; absent from 2024-05-01).
 APIM_PE_SKUS = frozenset(
     {"developer", "basic", "standard", "standardv2", "premium", "premiumv2"}
 )

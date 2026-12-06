@@ -116,6 +116,12 @@ workbook is never edited.
 
 `azd provision` won't start until discovery has written the ledger (preprovision hook).
 
+**Companion re-provision (V9).** In December 2026, a full `azd provision` of the companion, which
+re-deploys its VNets and APIM, left every ledger child in place: peerings, DNS zone links, the
+API with its policy, named values, backend, loggers and diagnostics. If a later companion change
+ever removes one, rerun this repo's `azd provision`; `scripts/70-findings.py` reports V9 as FAIL
+with the missing children.
+
 Resources this environment created carry its `azd-env-name` tag. On a rerun, discovery reports
 them as `create` with source `thisEnvironment` (so `azd provision` keeps managing them) and
 leaves them out of the address overlap check; it never reuses them as someone else's.

@@ -46,14 +46,17 @@ param apimName string = ''
 @description('APIM path from discovery (BUILD-SPEC 7.4). Never set by hand unless discovery is wrong. Empty until scripts/01-discover.ps1 runs.')
 param apimPath string = ''
 
-// VERIFY: SKU names (StandardV2, PremiumV2) in the Microsoft.ApiManagement/service API version used in M3.
+// SKU names StandardV2 and PremiumV2: Bicep's type catalog (Microsoft.ApiManagement/service
+// @2025-09-01-preview). See modules/apim-new.bicep for the API version caveat.
 @description('Path C only: SKU of the APIM created here.')
 param apimSku string = 'StandardV2'
 
 @description('Path C only: APIM publisher email. Set it in the azd environment, never in the repo.')
 param apimPublisherEmail string = ''
 
-// VERIFY: delegation (Microsoft.Web/serverFarms) and minimum size for Standard v2 outbound VNet integration (M3).
+// Learn ("Integrate an Azure API Management instance with a private virtual network for outbound
+// connections", December 2026): the subnet is delegated to Microsoft.Web/serverFarms (Standard v2)
+// or Microsoft.ApiManagement/service (Premium v2), minimum /27, recommended /24.
 @description('Path C only: subnet prefix for Standard v2 outbound VNet integration, in a VNet that can reach the Foundry private endpoint. Empty means auto.')
 param apimOutboundSubnetPrefix string = ''
 
@@ -72,7 +75,12 @@ param ppVnet1Prefix string = '10.251.0.0/24'
 @description('Address space of the delegated VNet in ppRegion2.')
 param ppVnet2Prefix string = '10.252.0.0/24'
 
-// VERIFY: current Power Platform delegated subnet sizing guidance on Learn (BUILD-SPEC 3) before M2.
+// Learn ("Virtual Network support overview", Estimating subnet size, checked December 2026): plan
+// 25 to 30 IPs per production environment and 6 to 10 per sandbox or developer one, plus the 5 each
+// subnet reserves, against the block's total size. A /27 (32) fits one sandbox or developer
+// environment (10 + 5); a production environment needs a /26 (30 + 5 = 35). Set
+// PP_SUBNET_PREFIX_LENGTH before the first provision: changing a delegated subnet's range later
+// needs Microsoft Support. Both delegated subnets must have the same size.
 @description('Prefix length of each delegated subnet.')
 param ppSubnetPrefixLength int = 27
 
@@ -230,6 +238,7 @@ module gatewayNetwork 'modules/gateway-network.bicep' = if (privateEndpointPath)
     gatewayVnetPrefix: gatewayVnetPrefix
     createOutboundSubnet: apimPath == 'C'
     apimOutboundSubnetPrefix: apimOutboundSubnetPrefix
+    apimSku: apimSku
     foundryVnetId: apimPath == 'C' ? foundryVnetId : ''
     foundryDnsZoneIds: apimPath == 'C' && !empty(foundryDnsZoneIds) ? split(foundryDnsZoneIds, ',') : []
     jumpboxVnetId: jumpboxVnetId
@@ -331,7 +340,8 @@ module rbac 'modules/rbac.bicep' = if (!empty(foundryAccountName) && !empty(foun
 // The foundry-agent API and its logging (BUILD-SPEC 7.5, 7.6). Deployed once the agent and the
 // audience are known: TARGET_AGENT_NAME (scripts/20-ensure-agent.py or discovery from the VNet)
 // and, in gatewayAudience mode, ENTRA_GATEWAY_AUDIENCE (scripts/05-entra-apps.ps1).
-// VERIFY: the aud claim of a user token for https://ai.azure.com (userPassthrough, V6).
+// A user token for https://ai.azure.com is a v1 token with aud https://ai.azure.com and
+// scp user_impersonation; validate-azure-ad-token accepted it in the V6 test (December 2026).
 var effectiveAudience = gatewayAuthMode == 'userPassthrough' ? 'https://ai.azure.com' : gatewayAudience
 var effectiveApimName = apimPath == 'C' ? (apimNew.?outputs.name ?? '') : apimName
 var apimResourceGroupName = apimPath == 'C' ? resourceGroup().name : reuseResourceGroupName

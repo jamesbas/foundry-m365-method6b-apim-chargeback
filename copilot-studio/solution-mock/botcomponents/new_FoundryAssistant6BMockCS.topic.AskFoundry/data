@@ -1,0 +1,47 @@
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent:
+    displayName: Ask Foundry
+    triggerQueries:
+      - Ask Foundry
+      - Ask the Foundry agent
+      - Question for the Foundry agent
+      - Ask the data assistant
+
+  actions:
+    - kind: SetVariable
+      id: setQuestion
+      variable: init:Topic.Question
+      value: =System.Activity.Text
+
+    - kind: InvokeConnectorAction
+      id: invokeConnectorAction_NpVVJP
+      input:
+        binding:
+          input: =Topic.Question
+          previous_response_id: =Global.FoundryResponseId
+
+      output:
+        kind: SingleVariableOutputBinding
+        variable: Topic.AgentReply
+
+      connectionReference: new_FoundryAssistant6BMockCS.shared_new-5ffoundry-20gateway-206b-20mock-5f6c081a02e8582081.347b1c2fb4d744fbbe2eb94ea522bc86
+      connectionProperties:
+        name: new_FoundryAssistant6BMockCS.shared_new-5ffoundry-20gateway-206b-20mock-5f6c081a02e8582081.347b1c2fb4d744fbbe2eb94ea522bc86
+        mode: Invoker
+
+      operationId: InvokeAgent
+
+    - kind: SetVariable
+      id: setResponseId
+      variable: Global.FoundryResponseId
+      value: =Topic.AgentReply.id
+
+    - kind: SendActivity
+      id: sendReply
+      activity: "{Topic.AgentReply.output_text}"
+
+inputType: {}
+outputType: {}

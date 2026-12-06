@@ -5,7 +5,8 @@ Run from anywhere the workspace's query access allows (the laptop):
     python scripts/70-findings.py [--days 7] [--probe out/probe-results.json]
 
 Gathers facts from the workspace (the fn6b_* functions and the LLM log), from Azure Resource
-Manager (APIM API diagnostics, reuse ledger children) and, when given, from the probe output of
+Manager (APIM API diagnostics, reuse ledger children, and the azd provision history of this
+environment and the companion's, for V9) and, when given, from the probe output of
 scripts/60-probe.py. evaluate() turns the facts into findings with a status:
 PASS, FAIL, PARTIAL, RECORDED (a measurement, not pass or fail), BLOCKED (a prerequisite is
 missing), NOT RUN or N/A. The report shows counts and statuses, never user IDs or message text.
@@ -279,14 +280,25 @@ def evaluate(f: Json) -> list[Finding]:
             "FAIL",
             f"API diagnostics sampling: {sampling or 'not found'}; body bytes (must be 0): {body_bytes or 'not found'}.",
         )
-    add(
-        "V6",
-        "userPassthrough end to end",
-        "NOT RUN" if f.get("authMode") == "gatewayAudience" else "BLOCKED",
-        "This environment uses gatewayAudience (Q1)."
-        if f.get("authMode") == "gatewayAudience"
-        else f"This environment uses {f.get('authMode')}. {NO_STUDIO}",
-    )
+    passthrough: Json = f.get("passthroughCalls", {})
+    if passthrough.get("ok"):
+        add(
+            "V6",
+            "userPassthrough end to end",
+            "PARTIAL",
+            f"{passthrough['ok']} of {passthrough.get('total', 0)} userPassthrough call(s) returned 200 with a user's "
+            "https://ai.azure.com token and Foundry Agent Consumer granted to the test user group. "
+            f"Not tested: a Copilot Studio connector token. {NO_STUDIO}",
+        )
+    else:
+        add(
+            "V6",
+            "userPassthrough end to end",
+            "NOT RUN" if f.get("authMode") == "gatewayAudience" else "BLOCKED",
+            "This environment uses gatewayAudience (Q1)."
+            if f.get("authMode") == "gatewayAudience"
+            else f"This environment uses {f.get('authMode')}. {NO_STUDIO}",
+        )
     add(
         "V7",
         "Copilot Studio telemetry to private, Entra-only Application Insights",
@@ -300,16 +312,36 @@ def evaluate(f: Json) -> list[Finding]:
         f"APIM path {f.get('apimPath')}: path A is already private; the consumer check is for path B.",
     )
     children: Json = f.get("ledgerChildren", {})
+    times: Json = f.get("provisionTimes", {})
+    companion_after = bool(
+        times.get("this")
+        and times.get("companion")
+        and times["companion"] > times["this"]
+    )
     if children.get("checked"):
         missing = children.get("missing", [])
-        add(
-            "V9",
-            "Companion re-provision keeps this repo's children",
-            "PARTIAL" if not missing else "FAIL",
-            f"{children['checked'] - len(missing)} of {children['checked']} Azure children in the ledger exist now"
-            + (f"; missing: {missing}" if missing else "")
-            + ". Rerun after the companion's next azd provision.",
-        )
+        exist = f"{children['checked'] - len(missing)} of {children['checked']} Azure children in the ledger exist now"
+        if missing:
+            add(
+                "V9",
+                "Companion re-provision keeps this repo's children",
+                "FAIL",
+                f"{exist}; missing: {missing}. Rerun this repo's azd provision after the companion's.",
+            )
+        elif companion_after:
+            add(
+                "V9",
+                "Companion re-provision keeps this repo's children",
+                "PASS",
+                f"{exist}, after the companion's azd provision at {times['companion']} (this repo's last: {times['this']}).",
+            )
+        else:
+            add(
+                "V9",
+                "Companion re-provision keeps this repo's children",
+                "PARTIAL",
+                f"{exist}. Rerun after the companion's next azd provision.",
+            )
     else:
         add(
             "V9",
@@ -450,6 +482,13 @@ def gather(values: dict[str, str], days: int, probe: Json | None) -> Json:
         )[0]["Count"],
         "unexpectedTraceKeys": sorted({r["Key"] for r in keys} - TRACE_KEYS_ALLOWED),
     }
+    pt = q(
+        f"ApiManagementGatewayLogs | where TimeGenerated > ago({days}d) and ApiId == 'foundry-agent'"
+        " | mv-apply t = todynamic(tostring(TraceRecords)) on (where tostring(t.message) == 'gateway-call'"
+        " | summarize mode = take_any(tostring(t.metadata.authMode)))"
+        " | where mode == 'userPassthrough' | summarize ok = countif(toint(ResponseCode) == 200), total = count()"
+    )
+    facts["passthroughCalls"] = pt[0] if pt else {}
     facts["callerIps"] = [
         r["CallerIpAddress"]
         for r in q(f"fn6b_GatewayCalls({rng}) | distinct CallerIpAddress")
@@ -513,7 +552,35 @@ def gather(values: dict[str, str], days: int, probe: Json | None) -> Json:
         if not arm_exists(child):
             missing.append(child.split("/")[-1])
     facts["ledgerChildren"] = {"checked": len(arm), "missing": missing}
+    rg = values.get("AZURE_RESOURCE_GROUP", "")
+    facts["provisionTimes"] = {
+        "this": latest_provision(rg, values.get("AZURE_ENV_NAME", "")),
+        "companion": latest_provision(
+            values.get("COMPANION_RESOURCE_GROUP") or rg,
+            values.get("COMPANION_ENV_NAME", ""),
+        ),
+    }
     return facts
+
+
+def latest_provision(resource_group: str, env_name: str) -> str | None:
+    """UTC ISO time of the last successful azd provision of env_name in the resource group.
+
+    azd tags its resource group deployments with azd-env-name.
+    """
+    if not (resource_group and env_name):
+        return None
+    deployments = (
+        az_json(["deployment", "group", "list", "--resource-group", resource_group])
+        or []
+    )
+    times = [
+        datetime.fromisoformat(d["properties"]["timestamp"]).astimezone(UTC)
+        for d in deployments
+        if (d.get("tags") or {}).get("azd-env-name") == env_name
+        and d.get("properties", {}).get("provisioningState") == "Succeeded"
+    ]
+    return max(times).isoformat() if times else None
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,0 +1,14 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Connector xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <connectorid>eacd24d7-f1f0-f111-84eb-000d3a306829</connectorid>
+  <description></description>
+  <displayname>Foundry Gateway 6B Mock</displayname>
+  <iconbrandcolor>#007ee5</iconbrandcolor>
+  <name>new_foundry-20gateway-206b-20mock</name>
+  <connectortype>1</connectortype>
+  <scriptoperations>["InvokeAgent"]</scriptoperations>
+  <openapidefinition>/Connector/new_foundry-20gateway-206b-20mock_openapidefinition.json</openapidefinition>
+  <connectionparameters>/Connector/new_foundry-20gateway-206b-20mock_connectionparameters.json</connectionparameters>
+  <policytemplateinstances>/Connector/new_foundry-20gateway-206b-20mock_policytemplateinstances.json</policytemplateinstances>
+  <customcodeblobcontent>/Connector/new_foundry-20gateway-206b-20mock_customcodeblobcontent.csx</customcodeblobcontent>
+</Connector>

@@ -1,0 +1,117 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Foundry Gateway 6B Mock",
+    "description": "Test only: a stand-in for the Method 6B gateway. Custom code answers every call (200, or 429 when the message contains #throttle); nothing leaves Power Platform.",
+    "version": "1.0"
+  },
+  "host": "mock-gateway.example.com",
+  "basePath": "/foundry-agent",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/agents/{agentName}/responses": {
+      "post": {
+        "operationId": "InvokeAgent",
+        "summary": "Ask the Foundry agent",
+        "description": "Sends the user's message to the Foundry agent and returns its reply. Pass the previous response id to continue the conversation.",
+        "x-ms-visibility": "important",
+        "parameters": [
+          {
+            "name": "agentName",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "default": "mock-agent",
+            "x-ms-summary": "Agent name",
+            "x-ms-visibility": "internal",
+            "description": "Fixed by scripts/30-build-connector.ps1 so makers can't change it."
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/InvokeAgentRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent's reply.",
+            "schema": {
+              "$ref": "#/definitions/InvokeAgentResponse"
+            }
+          },
+          "429": {
+            "description": "The user's token limit was reached. Retry after the number of seconds in the Retry-After header."
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "InvokeAgentRequest": {
+      "type": "object",
+      "required": [
+        "input"
+      ],
+      "properties": {
+        "input": {
+          "type": "string",
+          "x-ms-summary": "Message",
+          "description": "The user's message."
+        },
+        "previous_response_id": {
+          "type": "string",
+          "x-ms-summary": "Previous response id",
+          "description": "The id of the previous response, to continue the conversation. Empty for the first turn."
+        }
+      }
+    },
+    "InvokeAgentResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-ms-summary": "Response id"
+        },
+        "status": {
+          "type": "string",
+          "x-ms-summary": "Status"
+        },
+        "output_text": {
+          "type": "string",
+          "x-ms-summary": "Reply"
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "input_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Input tokens"
+            },
+            "output_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Output tokens"
+            },
+            "total_tokens": {
+              "type": "integer",
+              "format": "int32",
+              "x-ms-summary": "Total tokens"
+            }
+          }
+        }
+      }
+    }
+  }
+}

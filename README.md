@@ -114,8 +114,9 @@ deletes the Foundry account, workspace and APIM this repo depends on. See
   Entra tenant as the Azure subscription**, whose data policies allow custom connectors. A Power
   Platform admin links the enterprise policy. To try the Copilot Studio side first, without Azure,
   use the mock connector ([copilot-studio/README.md](copilot-studio/README.md#try-it-with-the-mock-no-azure)).
-- **Licenses:** Copilot Studio capacity, the premium connector entitlement, and Microsoft 365
-  Copilot or Teams for the test users.
+- **Licenses:** a Copilot Studio licence (or trial), the premium connector entitlement, and
+  Microsoft 365 Copilot or Teams for the test users. The Copilot Studio included with Microsoft 365
+  Copilot can't call custom connectors.
 - **Test users:** at least two, in the test user group, assigned to the gateway app.
 - **Tools:** PowerShell 7, Python 3.11, Azure CLI with Bicep, azd, and the pac CLI (pinned in
   script 00) for the Copilot Studio steps.
@@ -132,6 +133,12 @@ attributed chargeback, the workbook and the reconciliation against Foundry trace
 
 The findings report marks the Microsoft 365 items (T1, T2, V3, V4, V7, V10) as BLOCKED until
 the front end exists. Add it later without changing the gateway: steps 5, 8 and 9.
+
+The Copilot Studio side can be built and tested on its own, too, with the mock connector and no
+Azure ([copilot-studio/README.md](copilot-studio/README.md#try-it-with-the-mock-no-azure)). In
+December 2026 that proved the topic, the multi-turn response ID and the token-limit message in a
+demo tenant; `copilot-studio/solution-mock/` holds the exported result. It doesn't prove the
+private network path, per-user sign-in or attribution.
 
 ## Quick start
 
@@ -204,9 +211,19 @@ azd env set TOKEN_QUOTA_PERIOD Daily
 azd provision
 ```
 
-In Copilot Studio, the "Ask Foundry" topic tells the user they've reached their token limit
-and to try again in a minute. Whether the connector action exposes the 429 to the topic is
-still a VERIFY item.
+A quota breach isn't a 429. Learn ("Limit large language model API token usage"): "When a
+specified quota is exceeded, the caller receives a 403 Forbidden response status code." With
+`TOKEN_QUOTA_PER_USER` set, the On Error token-limit branch, `IsThrottled` in `fn6b_GatewayCalls`
+and the workbook's throttling counts see only the per-minute 429s; a quota breach shows as the
+generic error and a 403. A 403 can also come from Foundry (for example a missing role in
+userPassthrough mode), so nothing here treats every 403 as a quota breach.
+<!-- VERIFY: the body llm-token-limit returns with a quota 403, before matching on it in on-error.yaml or fn6b_GatewayCalls. -->
+
+In Copilot Studio, the On Error system topic tells the user they've reached their token limit
+and to try again in a minute ([copilot-studio/topics/on-error.yaml](copilot-studio/topics/on-error.yaml)).
+A connector call that gets a 429 doesn't return to the "Ask Foundry" topic; Copilot Studio runs
+On Error with `ConnectorRequestFailure` and a message that includes "code 429". Checked with the
+mock connector in December 2026.
 
 ## Chargeback
 
@@ -281,11 +298,15 @@ shows the `-WhatIf` output.
 
 | Result | Items |
 |---|---|
-| PASS | T4, T6, T7, T8, V1, V2, V5 |
-| PARTIAL | T3 (one test user), V9 (children present; rerun after the companion's next `azd provision`) |
+| PASS | T4, T6, T7, T8, V1, V2, V5, V9 (all 20 ledger children survived a full companion `azd provision`) |
+| PARTIAL | T3 (the test group has one user), V6 (`userPassthrough` works at the gateway with a user's `https://ai.azure.com` token and group RBAC; a Copilot Studio connector token isn't tested) |
 | RECORDED | T5 (gateway and Foundry counts match; a tool-using call still to check) |
 | BLOCKED | T1, T2, V3, V4, V7, V10: no Power Platform environment in the subscription's tenant yet |
-| NOT RUN / N/A | V6 (`userPassthrough`), V8 (path A only) |
+| N/A | V8 (path A only) |
+
+V6 ran by setting `GATEWAY_AUTH_MODE=userPassthrough`, rerunning discovery and `azd provision`,
+calling from the jump box, then switching back. In each mode the gateway rejected the other mode's
+token with 401 (runbook section 9).
 
 **Open questions (BUILD-SPEC 19), as answered for this demo:**
 
@@ -301,19 +322,34 @@ shows the `-WhatIf` output.
   tenant** as its Azure subscription.
 - Linking it changes networking for every supported connector in that environment, so use a
   dedicated one.
+- **Admin roles.** Learn's VNet support setup needs a **Managed Environment** and the **Power
+  Platform administrator** role, and so does Copilot Studio billing. The Copilot Studio trial
+  can't publish agents (Learn: "you can't publish the agent"), so publishing needs a licence,
+  prepaid Copilot Credits or a pay-as-you-go plan. Admin consent on the connector app needs an
+  Entra role such as Cloud Application Administrator. In December 2026 a second tenant was tried
+  with an account that was Owner on its subscription but only Global Reader in Entra: the Azure
+  side would have deployed, but none of the front-end steps could.
 - `scripts/40-grant-access.ps1` is a placeholder. BUILD-SPEC assigns it no milestone.
 - Data-plane steps need a runner inside the VNet. CI doesn't run them.
 
 **VERIFY items still open:**
 
-- How a Copilot Studio connector action exposes a 429 to the topic.
+- The `System.Error.Message` wording the On Error token-limit branch matches ("code 429").
+- The body of `llm-token-limit`'s quota 403 (a quota breach isn't a 429).
 - `AppEvents` property names once the agent sends events.
-- `pac` JSON field names.
-- The `aud` claim and delegated permission for `userPassthrough` (V6).
-- Standard v2 and Premium v2 details for paths B and C.
-- Delegated subnet sizing.
+- Which application owns `https://ai.azure.com`, for the connector app's `userPassthrough`
+  permission (V6). The audience and the `user_impersonation` scope are confirmed.
+- Paths B and C: `virtualNetworkType` for v2 outbound integration, `PremiumV2` on API version
+  2024-05-01, and disabling public access on Standard v2 by REST.
+- Paging of the cloud agent list endpoint.
+- When a newly imported solution appears in the agent's Solution list, and the YAML name of the
+  End user credentials setting.
+- The field that joins a model-gateway (C5) row to an agent response.
 
-Each one is marked `VERIFY` where it's used.
+Each one is marked `VERIFY` where it's used. Resolved in December 2026 and recorded where they're
+used: the `userPassthrough` token audience and scope, v2 outbound subnet delegation and size,
+Power Platform delegated subnet sizing, how data policies classify custom connectors, the
+`PremiumV2` SKU name and the `largeLanguageModel` diagnostic setting.
 
 ## License
 

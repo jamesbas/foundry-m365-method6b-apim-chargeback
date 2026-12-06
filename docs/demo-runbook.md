@@ -42,7 +42,7 @@ What `azd provision` creates (path A, reusing the companion's internal-mode APIM
 | Resource | Notes |
 |---|---|
 | Two VNets, `ppVnet1Prefix` in `ppRegion1` and `ppVnet2Prefix` in `ppRegion2` | Tagged `azd-env-name` |
-| One `/27` subnet per VNet, delegated to `Microsoft.PowerPlatform/enterprisePolicies` | 27 usable addresses (Learn sizing: 25–30 per production environment) |
+| One `/27` subnet per VNet, delegated to `Microsoft.PowerPlatform/enterprisePolicies` | Fits one sandbox or developer environment. Learn plans 25–30 IPs per production environment plus 5 reserved, so set `PP_SUBNET_PREFIX_LENGTH=26` before the first provision for production; changing the range after delegation needs Microsoft Support |
 | One NSG per subnet | Outbound 443 to the APIM private IP and to `AzureActiveDirectory`; deny other outbound to the virtual network ranges |
 | Peerings with the gateway VNet, both directions | The gateway side is a ledger child on the reused VNet |
 | Links from the APIM private DNS zone to both VNets | Ledger children on the reused zone, tagged |
@@ -254,8 +254,13 @@ an environment in another tenant returns `EnvironmentNotFound`.
 custom connector. In December 2026, a Microsoft corporate developer environment's default policy
 ("Personal Developer - (default)") blocked creating any connection to a custom connector. The
 connector itself was created, but Copilot Studio refused the connection. A Power Platform admin
-has to allow it, for example by putting the connector in the policy's Business group.
-<!-- VERIFY: how a DLP policy classifies a custom connector (Learn: "Data policies for custom connectors") before writing the admin step as a command. -->
+has to allow it, for example by putting the connector in the policy's Business group. Learn
+("Data policies for custom connectors", checked December 2026): an environment-level policy
+classifies a custom connector by name on its **Connectors** page, like a prebuilt one. A
+tenant-level policy classifies custom connectors by host URL instead: **Data policies > (policy)
+> Custom connectors > Add connector pattern**, for example `https://<APIM_GATEWAY_HOST>/*` as
+**Business**, ordered above the closing `*` rule. A custom connector that no rule matches goes to
+the policy's default group, which is **Non-Business** unless an admin chose another.
 
 **Automated** (anywhere):
 
@@ -280,6 +285,15 @@ in December 2026:
 Two pac rules it surfaced now apply to both connectors: the title must be at most 30 characters
 and use only letters, digits, spaces, `-` or `_`.
 
+In a demo tenant with a Copilot Studio trial, the whole mock path then worked (December 2026):
+the connector node, the multi-turn response ID, and the 429, which Copilot Studio routes to the
+**On Error** system topic (`ConnectorRequestFailure`, message "...returned an HTTP error with code
+429...") rather than back to the topic. `copilot-studio/topics/on-error.yaml` turns that into the
+token-limit message. `35-import-solution.ps1 -Mock -Export` wrote the result to
+`copilot-studio/solution-mock/`. Without the trial, the agent couldn't add the connector: its
+**Add a tool** panel offered only flows. The Copilot Studio included with Microsoft 365 Copilot
+doesn't allow custom connectors.
+
 **Manual**, in this order (details in [copilot-studio/README.md](../copilot-studio/README.md)):
 
 1. Run `30-build-connector.ps1 -Deploy`. It creates the solution `Method6BChargeback` (or `PP_SOLUTION_NAME`) if it's missing.
@@ -289,7 +303,8 @@ and use only letters, digits, spaces, `-` or `_`.
 3. Copy the connector's **Redirect URL**, `azd env set CONNECTOR_REDIRECT_URI <URL>`, rerun
    `./scripts/05-entra-apps.ps1`.
 4. A tenant admin grants admin consent on `<prefix>-6b-connector` (section 4).
-5. Build the agent and the **Ask Foundry** topic in Copilot Studio (first time only), with
+5. Build the agent, the **Ask Foundry** topic and the **On Error** token-limit branch
+   (`copilot-studio/topics/on-error.yaml`) in Copilot Studio (first time only), with
    **Log conversation details** and **Log sensitive Activity properties** off.
 6. Publish to Teams and Microsoft 365 Copilot, share with the test user group; a Teams admin
    approves the app if your tenant requires it.
@@ -410,6 +425,37 @@ IDs, and exits 1 if the totals don't match `fn6b_Chargeback`.
 Checked in December 2026: the workbook showed per-user cost and the probe's 429s. User 1 got a 429
 with `Retry-After` once its allowance ran out, and multi-turn recall passed. T3 was only partly
 checked because there was one test user.
+
+**V6, `userPassthrough` (optional).** Run it from a `gatewayAudience` deployment, then switch back:
+
+```powershell
+azd env set GATEWAY_AUTH_MODE userPassthrough
+./scripts/01-discover.ps1 -SkipAgents     # grants the test group Foundry Agent Consumer if needed
+azd provision
+# jump box: S3, S4 and the probe with --scope https://ai.azure.com/.default
+azd env set GATEWAY_AUTH_MODE gatewayAudience
+./scripts/01-discover.ps1 -SkipAgents
+azd provision
+# jump box: S3, S4 with ENTRA_GATEWAY_SCOPE again
+```
+
+Checked in December 2026:
+- In `userPassthrough` mode, S3 returned 200 with the operator's `https://ai.azure.com` token
+  (Foundry Agent Consumer came from the test group, which the companion had already granted).
+- S4 returned 401 for no token, for an Azure Resource Manager token and for a gateway-app token.
+- The probe's multi-turn check passed, and the per-user 429 still fired, keyed on the `oid`.
+- Back in `gatewayAudience` mode, S1, S3 and S4 passed and an `https://ai.azure.com` token got 401.
+- The findings report records V6 as PARTIAL from the gateway logs' `authMode`. A Copilot Studio
+  connector token isn't tested.
+
+**V9, companion re-provision.** Run the companion's `azd provision` (add `--no-state` if azd
+reports no changes) after this repo's, then rerun the findings: V9 is PASS when the companion's
+last successful provision is later than this repo's and every ledger child still exists. Checked
+in December 2026 against a full companion provision, with no change to this repo's peerings, DNS
+links, API, policy, named values, backend, loggers or diagnostics. APIM added a named value for
+the companion's logger. The companion run first stopped on its jump box: the OS disk had been
+changed to `Standard_LRS`, and a VM can't change its disk type through `azd provision`. Setting the
+disk back to the template's `StandardSSD_LRS` while the VM was deallocated fixed it.
 
 ## 10. Teardown (BUILD-SPEC 14) (anywhere; the created-agent step inside the VNet)
 

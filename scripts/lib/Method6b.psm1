@@ -134,9 +134,10 @@ function Get-FoundryAgentList {
     if ($response.StatusCode -ge 400) {
         return @{ reachable = $false; message = "Listing agents returned HTTP $($response.StatusCode)" }
     }
-    # VERIFY: list shape data[].versions.latest.definition.{kind,model} and paging (has_more) on the
-    # Microsoft Foundry REST reference (aiproject, Agents - List). kind matches the companion's
-    # scripts/60-direct-control-calls.py.
+    # versions.latest.definition is confirmed live on GET /agents/{name} (scripts/20-ensure-agent.py,
+    # M5); kind matches the companion's scripts/60-direct-control-calls.py. VERIFY: paging on the
+    # cloud list endpoint. Learn's Foundry Local agents reference shows the list object
+    # {data, first_id, last_id, has_more}; the Microsoft Foundry REST reference doesn't say.
     $body = ConvertFrom-JsonText $response.Content
     $items = foreach ($a in @($body['data'])) {
         $latest = if ($a['versions']) { $a['versions']['latest'] } else { $null }

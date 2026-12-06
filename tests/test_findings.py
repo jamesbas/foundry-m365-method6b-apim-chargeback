@@ -94,7 +94,24 @@ def test_throttling_and_privacy_and_subnet_rules() -> None:
     }["V6"]
     assert passthrough.status == "BLOCKED"
     assert "gatewayAudience" not in passthrough.evidence
+    tested = facts(passthroughCalls={"ok": 5, "total": 6})
+    assert by_id(findings.evaluate(tested))["V6"] == "PARTIAL"
     assert by_id(findings.evaluate(facts(callerIps=["10.252.0.6"])))["V10"] == "PASS"
+
+
+def test_companion_reprovision_rule() -> None:
+    after = {
+        "this": "2026-12-05T12:53:44+00:00",
+        "companion": "2026-12-06T00:49:59+00:00",
+    }
+    assert by_id(findings.evaluate(facts(provisionTimes=after)))["V9"] == "PASS"
+    before = {"this": after["companion"], "companion": after["this"]}
+    assert by_id(findings.evaluate(facts(provisionTimes=before)))["V9"] == "PARTIAL"
+    assert by_id(findings.evaluate(facts()))["V9"] == "PARTIAL"
+    lost = facts(
+        provisionTimes=after, ledgerChildren={"checked": 3, "missing": ["peer1"]}
+    )
+    assert by_id(findings.evaluate(lost))["V9"] == "FAIL"
 
 
 def test_probe_throttling_evaluation() -> None:

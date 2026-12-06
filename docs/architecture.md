@@ -120,7 +120,8 @@ sequenceDiagram
 4. **`gateway-call` trace** with the user's `oid`, the agent name and the identity mode.
 5. **`llm-token-limit`** keyed on the `oid`, `tokens-per-minute` from
    `TOKENS_PER_MINUTE_PER_USER` (optional quota from `TOKEN_QUOTA_PER_USER`), with
-   `estimate-prompt-tokens="false"`. Over the limit: 429 with `Retry-After`.
+   `estimate-prompt-tokens="false"`. Over the per-minute limit: 429 with `Retry-After`. Over the
+   quota: 403 (Learn).
 6. **Call Foundry as APIM's managed identity** (`gatewayAudience` mode, Foundry Agent Consumer
    on the project) and rewrite to
    `/agents/{agentName}/endpoint/protocols/openai/responses?api-version=v1`.
@@ -136,7 +137,7 @@ Validation item V1 confirmed that APIM writes `ApiManagementGatewayLlmLog` rows 
 | Mode | Caller's token | APIM to Foundry | Status |
 |---|---|---|---|
 | `gatewayAudience` (default) | User token for the gateway app (`fm6b-6b-gateway`), requested by the connector app | APIM's managed identity with Foundry Agent Consumer | Built and tested |
-| `userPassthrough` | User token for `https://ai.azure.com` | The user's token, passed through; the users' group needs Foundry Agent Consumer | Validation item V6, not run |
+| `userPassthrough` | User token for `https://ai.azure.com` | The user's token, passed through; the users' group needs Foundry Agent Consumer | V6 PARTIAL: works at the gateway with a user's token (December 2026); a Copilot Studio connector token isn't tested |
 
 ## Networking
 

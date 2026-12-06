@@ -1,0 +1,10 @@
+<botcomponent schemaname="new_FoundryAssistant6BMockCS.gpt.default">
+  <componenttype>15</componenttype>
+  <iscustomizable>0</iscustomizable>
+  <name>Foundry Assistant 6B MockCS</name>
+  <parentbotid>
+    <schemaname>new_FoundryAssistant6BMockCS</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

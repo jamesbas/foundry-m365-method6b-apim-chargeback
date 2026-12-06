@@ -47,6 +47,15 @@ ALLOWED_GUIDS = {
 WORKBOOK_ITEM_ID_RE = re.compile(
     r'^\s*"id": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-5[0-9a-fA-F]{3}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",?\s*$'
 )
+# Unpacked Power Platform solutions (scripts/35-import-solution.ps1 -Export) carry Dataverse record
+# and topic node IDs. Only these structural lines are exempt from the GUID check; a tenant, user or
+# environment ID anywhere else in the export is still caught, and the denylist still applies.
+SOLUTION_DIR_RE = re.compile(r"^copilot-studio/solution(?:-mock)?/")
+SOLUTION_ID_LINE_RE = re.compile(
+    r"^\s*(?:<connectorid>[0-9a-fA-F-]{36}</connectorid>"
+    r'|<RootComponent type="\d+" id="\{[0-9a-fA-F-]{36}\}"'
+    r"|id: [0-9a-fA-F-]{36}\s*$)"
+)
 MIN_DENY_LEN = 6
 # azd keys whose values are resource names or IDs. Model names aren't companion resource names, and
 # PUBLISH_* keys hold publishing metadata (for example a developer display name), not resources.
@@ -243,8 +252,11 @@ def check_forbidden(files: Iterable[str], deny: list[tuple[str, str]]) -> list[s
         for n, line in enumerate(text.splitlines(), 1):
             if rel.startswith("workbooks/") and WORKBOOK_ITEM_ID_RE.match(line):
                 continue
+            solution_id_line = bool(
+                SOLUTION_DIR_RE.match(rel) and SOLUTION_ID_LINE_RE.match(line)
+            )
             for guid in GUID_RE.findall(line):
-                if guid.lower() not in ALLOWED_GUIDS:
+                if guid.lower() not in ALLOWED_GUIDS and not solution_id_line:
                     errors.append(
                         f"{rel}:{n}: GUID not on the allowlist (subscription, tenant or other ID?)"
                     )

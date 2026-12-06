@@ -141,9 +141,10 @@ resource apiAppInsightsDiagnostic 'Microsoft.ApiManagement/service/apis/diagnost
   }
 }
 
-// VERIFY: largeLanguageModel first appears in this API version in Bicep's type catalog
-// (2024-05-01 doesn't have it). With logs enabled and no requests or responses settings, prompt
-// and completion messages shouldn't be logged; test T7 checks ApiManagementGatewayLlmLog.
+// largeLanguageModel is in Bicep's type catalog from 2024-06-01-preview (2024-05-01 doesn't have
+// it); this module uses 2024-10-01-preview. With logs enabled and no requests or responses
+// settings, prompt and completion messages aren't logged: test T7 passed on
+// ApiManagementGatewayLlmLog (December 2026).
 resource apiAzureMonitorDiagnostic 'Microsoft.ApiManagement/service/apis/diagnostics@2024-10-01-preview' = {
   parent: api
   name: 'azuremonitor'

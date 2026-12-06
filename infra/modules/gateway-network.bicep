@@ -2,9 +2,11 @@
 // private endpoint, created here (operator decision before M0: a new gateway VNet, peered with the
 // Foundry VNet and linked to its DNS zones). The delegated VNets (pp-network.bicep) peer with it.
 // - snet-apim-pe: the inbound private endpoint (Learn: the subnet can't be delegated).
-// - snet-apim-outbound (path C): Standard v2 outbound VNet integration. Learn ("Integrate an Azure
-//   API Management instance with a private virtual network for outbound connections"): delegated
-//   to Microsoft.Web/serverFarms, minimum /27, dedicated, with an NSG allowing 443 to AzureKeyVault.
+// - snet-apim-outbound (path C): v2 outbound VNet integration. Learn ("Integrate an Azure API
+//   Management instance with a private virtual network for outbound connections", checked
+//   December 2026): delegated to Microsoft.Web/serverFarms for Standard v2 and to
+//   Microsoft.ApiManagement/service for Premium v2, minimum /27 (recommended /24), dedicated, with
+//   an NSG allowing outbound 443 to AzureKeyVault.
 // - privatelink.azure-api.net, the zone Learn uses for the gateway private endpoint, linked here and
 //   to the jump box VNet so the smoke tests resolve the gateway privately.
 // - Path C: peering with the Foundry VNet and links from the Foundry private DNS zones, so APIM's
@@ -32,6 +34,13 @@ param createOutboundSubnet bool
 
 @description('Outbound integration subnet prefix. Empty: the second /26 of gatewayVnetPrefix (Learn minimum /27, recommended /24).')
 param apimOutboundSubnetPrefix string = ''
+
+@allowed([
+  'StandardV2'
+  'PremiumV2'
+])
+@description('Path C: SKU of the APIM created here. Decides the outbound subnet\'s delegation.')
+param apimSku string = 'StandardV2'
 
 @description('Path C: the reused Foundry VNet to peer with. Empty: no peering.')
 param foundryVnetId string = ''
@@ -96,7 +105,7 @@ var outboundSubnet = createOutboundSubnet
           delegations: [
             {
               name: 'apim-v2-integration'
-              properties: { serviceName: 'Microsoft.Web/serverFarms' }
+              properties: { serviceName: apimSku == 'PremiumV2' ? 'Microsoft.ApiManagement/service' : 'Microsoft.Web/serverFarms' }
             }
           ]
         }

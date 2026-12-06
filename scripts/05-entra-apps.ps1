@@ -252,9 +252,11 @@ Write-Host "Connector app $connectorName" -ForegroundColor Cyan
 if ($authMode -eq 'gatewayAudience') {
     $access = if ($gateway) { @{ resourceAppId = $gateway['appId']; resourceAccess = @(@{ id = $scopeId; type = 'Scope' }) } } else { $null }
 } else {
-    # VERIFY: the Foundry data plane (token scope https://ai.azure.com/.default) is the service
-    # principal whose servicePrincipalNames include https://ai.azure.com, and its delegated
-    # permission is user_impersonation. Read from the tenant rather than hard-coded.
+    # The permission is user_impersonation (an Azure CLI token for https://ai.azure.com carries that
+    # scp; V6, December 2026). VERIFY: which application owns https://ai.azure.com. Learn says "add
+    # the Foundry resource's user_impersonation delegated permission" without naming it, and in the
+    # demo tenant no service principal listed https://ai.azure.com in servicePrincipalNames, so this
+    # lookup fails there. Add the permission in the Entra admin center if it does.
     $ai = @(Get-GraphList "/servicePrincipals$(Get-Filter "servicePrincipalNames/any(n:n eq 'https://ai.azure.com')")") | Select-Object -First 1
     $aiScope = if ($ai) { @($ai['oauth2PermissionScopes']) | Where-Object { $_ -and $_['value'] -eq 'user_impersonation' } | Select-Object -First 1 } else { $null }
     if (-not $aiScope) { throw 'userPassthrough: no user_impersonation permission found on the https://ai.azure.com service principal in this tenant. Check it in the Entra admin center.' }

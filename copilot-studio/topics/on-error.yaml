@@ -1,0 +1,74 @@
+# On Error system topic with a token-limit branch (BUILD-SPEC 8.3, copilot-studio/README.md step 8).
+# Topics > System > On Error > More (...) > Open code editor, replace everything with this file,
+# then Save. It's the default On Error topic (as Copilot Studio exported it in December 2026) with
+# one branch added at the top.
+#
+# A connector action that gets an HTTP error doesn't return to the topic: Copilot Studio raises
+# the error and runs On Error. Checked with the mock connector in December 2026:
+#   System.Error.Code    = ConnectorRequestFailure
+#   System.Error.Message = The connector '<connector>' returned an HTTP error with code 429.
+#                          Inner Error: <the gateway's message>
+# The branch matches "code 429" in that message, so it relies on that wording. Only the per-minute
+# limit returns 429; a TOKEN_QUOTA_PER_USER breach returns 403 (Learn, llm-token-limit) and falls
+# through to the generic message (README, Per-user enforcement).
+# VERIFY: Learn doesn't document the System.Error.Message format; recheck it after Copilot Studio
+# updates (the mock's #throttle message reproduces it).
+#
+# The default topic logs System.Error.Message in the OnErrorLog custom event. For a 429 that's the
+# gateway's message, which holds no prompt or reply text.
+kind: AdaptiveDialog
+startBehavior: UseLatestPublishedContentAndCancelOtherTopics
+beginDialog:
+  kind: OnError
+  id: main
+  actions:
+    - kind: SetVariable
+      id: setVariable_timestamp
+      variable: init:Topic.CurrentTime
+      value: =Text(Now(), DateTimeFormat.UTC)
+
+    - kind: ConditionGroup
+      id: conditionTokenLimit
+      conditions:
+        - id: tokenLimitReached
+          condition: ="code 429" in System.Error.Message
+          actions:
+            - kind: SendActivity
+              id: sendTokenLimit
+              activity: You've reached your token limit for now. Please try again in a minute.
+
+      elseActions:
+        - kind: ConditionGroup
+          id: condition_1
+          conditions:
+            - id: bL4wmY
+              condition: =System.Conversation.InTestMode = true
+              actions:
+                - kind: SendActivity
+                  id: sendMessage_XJBYMo
+                  activity: |-
+                    Error Message: {System.Error.Message}
+                    Error Code: {System.Error.Code}
+                    Conversation Id: {System.Conversation.Id}
+                    Time (UTC): {Topic.CurrentTime}
+
+          elseActions:
+            - kind: SendActivity
+              id: sendMessage_dZ0gaF
+              activity:
+                text:
+                  - |-
+                    An error has occurred.
+                    Error code: {System.Error.Code}
+                    Conversation Id: {System.Conversation.Id}
+                    Time (UTC): {Topic.CurrentTime}.
+                speak:
+                  - An error has occurred, please try again.
+
+    - kind: LogCustomTelemetryEvent
+      id: 9KwEAn
+      eventName: OnErrorLog
+      properties: "={ErrorMessage: System.Error.Message, ErrorCode: System.Error.Code, TimeUTC: Topic.CurrentTime, ConversationId: System.Conversation.Id}"
+
+    - kind: CancelAllDialogs
+      id: NW7NyY

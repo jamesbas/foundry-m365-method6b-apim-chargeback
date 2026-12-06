@@ -14,8 +14,10 @@ param location string
 @description('Tags (azd-env-name).')
 param tags object
 
-// VERIFY: 'PremiumV2' isn't in the SKU enum of 2024-05-01 or 2024-10-01-preview (the property also
-// accepts other strings). Check the ARM reference before using PremiumV2.
+// Bicep's type catalog has 'PremiumV2' in the SKU enum of 2025-09-01-preview, alongside StandardV2
+// and BasicV2; the newest stable version, 2024-05-01, lacks it (the property also accepts other
+// strings). VERIFY: whether the resource provider accepts PremiumV2 on 2024-05-01; if it rejects it,
+// move this resource to 2025-09-01-preview.
 @allowed([
   'StandardV2'
   'PremiumV2'
