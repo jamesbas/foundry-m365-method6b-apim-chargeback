@@ -40,6 +40,7 @@ ALLOWED_GUIDS = {
     "3913510d-42f4-4e42-8a64-420c390055eb": "Monitoring Metrics Publisher role definition ID (built-in)",
     "73c42c96-874c-492b-b04d-ab87d138a893": "Log Analytics Reader role definition ID (built-in)",
     "04b07795-8ddb-461a-bbee-02f9e1bf7b46": "Azure CLI public client app ID (first-party)",
+    "18a66f5f-dbdf-4c17-9dd7-1634712a9cbe": "Azure Machine Learning Services app ID (first-party, owns https://ai.azure.com)",
 }
 # Values shorter than this are too generic to block by substring.
 # Workbook item IDs: version-5 (name-based) GUIDs on an "id" line in workbooks/*.json. Subscription,

@@ -4,17 +4,20 @@
 # one condition group added at the top.
 #
 # A connector action that gets an HTTP error doesn't return to the topic: Copilot Studio raises
-# the error and runs On Error. Checked with the mock connector in December 2026:
-#   System.Error.Code    = ConnectorRequestFailure
-#   System.Error.Message = The connector '<connector>' returned an HTTP error with code 429.
-#                          Inner Error: <the "message" field of the gateway's error body>
-# - tokenLimitReached matches "code 429": the per-minute limit. Tested with the mock's #throttle.
-# - tokenQuotaReached matches "code 403" plus "Token quota is exceeded": the TOKEN_QUOTA_PER_USER
-#   quota. That's the message the real gateway returned with its 403 (December 2026); a 403 alone
-#   can also be a Foundry role denial in userPassthrough mode, so the text is matched too.
-# VERIFY: tokenQuotaReached hasn't run in Copilot Studio yet (test it with the mock's #quota). Learn
-# doesn't document the System.Error.Message format; recheck both branches after Copilot Studio
-# updates.
+# the error and runs On Error. Checked with the real gateway in a demo tenant (December 2026):
+# - 429 (per-minute limit): System.Error.Message contains "code 429" (the branch matched with the
+#   real gateway). With the mock, System.Error.Code was ConnectorRequestFailure and the message
+#   "The connector '<connector>' returned an HTTP error with code 429. Inner Error: <the body's
+#   message>". Copilot Studio retried the real gateway's 429 3 times before raising it, so one
+#   blocked message logs 3 gateway 429 rows. tokenLimitReached matches "code 429".
+# - 403 (TOKEN_QUOTA_PER_USER quota): System.Error.Code = ConnectorAuthorizationError,
+#   System.Error.Message = "The connector '<connector>' returned an authorization error (HTTP 403).
+#   The connection may need to be reauthorized." The gateway's "Token quota is exceeded" text isn't
+#   passed on. tokenQuotaReached matches that; it also matches the mock's 403 (#quota), which
+#   returns the gateway's text. In gatewayAudience mode the quota is the gateway's only 403; in
+#   userPassthrough mode a Foundry role denial is also a 403, hence "contact your admin".
+# Learn doesn't document the System.Error.Message format; recheck both branches after Copilot
+# Studio updates.
 #
 # The default topic logs System.Error.Message in the OnErrorLog custom event. For a 429 or a quota
 # 403 that's the gateway's message, which holds no prompt or reply text.
@@ -40,11 +43,11 @@ beginDialog:
               activity: You've reached your token limit for now. Please try again in a minute.
 
         - id: tokenQuotaReached
-          condition: ="code 403" in System.Error.Message && "Token quota is exceeded" in System.Error.Message
+          condition: =(System.Error.Code = "ConnectorAuthorizationError" && "HTTP 403" in System.Error.Message) || ("code 403" in System.Error.Message && "Token quota is exceeded" in System.Error.Message)
           actions:
             - kind: SendActivity
               id: sendTokenQuota
-              activity: You've used your token quota for this period. Please try again later.
+              activity: You've used your token quota for this period. Please try again later, or contact your admin if this keeps happening.
 
       elseActions:
         - kind: ConditionGroup

@@ -26,11 +26,13 @@
 #        variable: Topic.AgentReply                            # the designer names it Topic.InvokeAgent
 #      connectionReference: <generated>                        # keep as written
 #      connectionProperties:
-#        mode: Invoker                                         # the default (End user credentials)
+#        mode: Invoker                                         # End user credentials, the default
 #      operationId: InvokeAgent
 #
-# VERIFY: Learn says End user credentials is the default for connectors but doesn't name the YAML
-# value; this node kept the default and saved as mode: Invoker.
+# mode: Invoker is End user credentials (Learn: the default for connectors). Checked in December
+# 2026: with it, Teams and Microsoft 365 Copilot Chat asked each user to connect, and the gateway
+# saw that user's own object ID. Don't change it to maker credentials: every call would then be
+# charged to the maker.
 #
 #    - kind: SetVariable
 #      id: setResponseId

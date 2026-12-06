@@ -209,7 +209,7 @@ Change the limits and reprovision:
 azd env set TOKENS_PER_MINUTE_PER_USER 5000      # default 2000
 azd env set TOKEN_QUOTA_PER_USER 200000          # optional; 0 = no quota
 azd env set TOKEN_QUOTA_PERIOD Daily
-azd provision
+azd provision                                    # works while the policy is linked (runbook section 2)
 ```
 
 A quota breach isn't a 429. Learn ("Limit large language model API token usage"): "When a
@@ -222,12 +222,17 @@ for it (`OpenAITokenLimitExceeded` for the 429s), so `fn6b_GatewayCalls` flags i
 Foundry role denial in userPassthrough mode, aren't flagged.
 
 In Copilot Studio, the On Error system topic tells the user they've reached their token limit
-(429) or used their quota (403 with "Token quota is exceeded")
+(429) or used their quota (403)
 ([copilot-studio/topics/on-error.yaml](copilot-studio/topics/on-error.yaml)). A connector call
-that gets an HTTP error doesn't return to the "Ask Foundry" topic; Copilot Studio runs On Error
-with `ConnectorRequestFailure` and a message that includes the status code and the gateway's
-message. The 429 branch was checked with the mock connector in December 2026; the quota branch
-hasn't run in Copilot Studio yet.
+that gets an HTTP error doesn't return to the "Ask Foundry" topic; Copilot Studio runs On Error.
+Both branches were checked with the real gateway in December 2026:
+
+- **429:** Copilot Studio retries three times before giving up, so one blocked message shows as
+  three 429 rows (`IsThrottled`) in `fn6b_GatewayCalls`. Count blocked messages, not rows, when
+  you read T3.
+- **403:** Copilot Studio reports it as `ConnectorAuthorizationError`, "The connection may need to
+  be reauthorized", and drops the gateway's message. The topic replaces that with the quota
+  message. It isn't retried: one 403 row per message.
 
 ## Chargeback
 
@@ -358,16 +363,19 @@ token with 401 (runbook section 9).
 - `scripts/40-grant-access.ps1` is a placeholder. BUILD-SPEC assigns it no milestone.
 - Data-plane steps need a runner inside the VNet. CI doesn't run them.
 
-**VERIFY items still open:**
+**VERIFY items still open** (none of them affects the gateway, chargeback or the Copilot Studio
+front end as documented):
 
-- The `System.Error.Message` wording the On Error branches match ("code 429"; "code 403" with
-  "Token quota is exceeded"). The quota branch hasn't run in Copilot Studio yet.
-- `AppEvents` property names once the agent sends events.
-- Which application owns `https://ai.azure.com`, for the connector app's `userPassthrough`
-  permission (V6). The audience and the `user_impersonation` scope are confirmed.
-- When a newly imported solution appears in the agent's Solution list, and the YAML name of the
-  End user credentials setting.
-- The field that joins a model-gateway (C5) row to an agent response.
+- `AppEvents` property names in `fn6b_StudioEvents`, only if you turn C1 on (it's dropped, Q3).
+- Which Application Insights setting (local auth or private ingestion) blocks Copilot Studio;
+  not tested because Q3 declined the dedicated resource.
+- The field that joins a model-gateway (C5) row to an agent response (phase 2, not built).
+
+Resolved in December 2026 with the real gateway in a demo tenant: both On Error branches (429 and
+the quota 403, which Copilot Studio reports as `ConnectorAuthorizationError`); `mode: Invoker` is
+End user credentials; `https://ai.azure.com` belongs to the first-party Azure Machine Learning
+Services app (`user_impersonation`), which `scripts/05-entra-apps.ps1` now also finds by app ID;
+and the Default Solution route when a new solution isn't in the agent's Solution list.
 
 Each one is marked `VERIFY` where it's used. Resolved in December 2026 and recorded where they're
 used: the `userPassthrough` token audience and scope, v2 outbound subnet delegation and size,

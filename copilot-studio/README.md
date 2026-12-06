@@ -73,13 +73,18 @@ solution in this folder is imported with `scripts/35-import-solution.ps1`.
    *setResponseId* with the same IDs as step 5 plus `responseId` = `Topic.AgentReply.id` and
    `status` = `Topic.AgentReply.status`.
 8. **Token limits (429 and quota 403).** A connector action that gets an HTTP error doesn't return
-   to the topic: Copilot Studio stops it and runs the **On Error** system topic, with
-   `System.Error.Code` = `ConnectorRequestFailure` and `System.Error.Message` = "The connector
-   '...' returned an HTTP error with code 429. Inner Error: ...". Open **Topics > System > On
-   Error > Open code editor**, replace everything with `topics/on-error.yaml`, and save. It's the
-   default topic plus two branches at the top: the per-minute limit (429; checked with the mock in
-   December 2026) and the token quota (403 with "Token quota is exceeded", the real gateway's
-   message; not yet run in Copilot Studio).
+   to the topic: Copilot Studio stops it and runs the **On Error** system topic. Open **Topics >
+   System > On Error > Open code editor**, replace everything with `topics/on-error.yaml`, and
+   save. It's the default topic plus two branches at the top. Both were checked with the real
+   gateway in a demo tenant (December 2026):
+   - **Per-minute limit (429):** "You've reached your token limit for now." `System.Error.Message`
+     contains "code 429". Copilot Studio retries a 429 three times before it gives up, so one
+     blocked message shows as three 429 rows in `fn6b_GatewayCalls`.
+   - **Token quota (403, `TOKEN_QUOTA_PER_USER`):** "You've used your token quota for this
+     period." Copilot Studio reports it as `ConnectorAuthorizationError` ("returned an
+     authorization error (HTTP 403). The connection may need to be reauthorized") and drops the
+     gateway's "Token quota is exceeded" text, so the branch matches the error code. Without this
+     branch the user sees that misleading reauthorize message.
 9. **Every message to Foundry.** With classic orchestration, a message that doesn't match the
    Ask Foundry trigger runs the **Conversational boosting** system topic, which answers from the
    model's general knowledge. Replace it with `topics/conversational-boosting.yaml` (code editor,
@@ -145,8 +150,8 @@ attribution. Those need the real connector in an environment linked to the enter
    - Under **Agent settings (Optional) > Solution**, pick `fm6bMethod6bMock`. In December 2026
      the list offered only the two default solutions right after the solution was imported. If
      it's missing, create the agent in **Default Solution** and add it to `fm6bMethod6bMock` before
-     exporting (step 8).
-   <!-- VERIFY: when a newly imported solution appears in the agent's Solution list. -->
+     exporting (step 8). That route worked in both demo runs (mock and real agent), so you don't
+     need to wait for the list.
 3. **Topic.** As step 4 above.
 4. **Connector call.** As steps 6 and 7 above, picking **Ask the Foundry agent - Foundry Gateway 6B
    Mock**. Create the connection when asked; it needs no sign-in. In December 2026 Copilot Studio

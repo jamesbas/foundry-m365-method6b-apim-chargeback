@@ -654,6 +654,17 @@ def test_rerun_after_m2_keeps_this_environments_network_as_created(
         )
     assert result.azd_values["REUSE_PP_NETWORK"] == "false"
     assert result.azd_values["REUSE_ENTERPRISE_POLICY"] == "false"
+    assert result.azd_values["ENTERPRISE_POLICY_LINKED"] == "false"
+
+    # Once scripts/15 -Link recorded the link, provision must leave the policy alone.
+    link = {
+        "childId": "powerplatform:/environments/e1/subnetInjection",
+        "parentResourceId": policy["id"],
+        "type": "powerPlatformPolicyLink",
+    }
+    linked = Discovery(facts, {"children": [link]}).run()
+    assert linked.azd_values["ENTERPRISE_POLICY_LINKED"] == "true"
+    assert linked.azd_values["ENTERPRISE_POLICY_ID"] == policy["id"]
 
 
 def test_rbac_skips_grants_that_already_exist(facts: dict[str, Any]) -> None:

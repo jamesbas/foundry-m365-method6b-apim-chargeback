@@ -9,7 +9,10 @@
 // - StudioUserId is Copilot Studio's User.Id, the token's sub claim, not the Entra object ID
 //   (Learn: authentication variables). Join to gateway calls on ResponseId, not on the user.
 // - designMode marks test-canvas traffic (Learn: Application Insights telemetry).
-// - VERIFY: property names in AppEvents once the agent sends events (M7).
+// - Unused in this repo: C1 is dropped (Q3) because Copilot Studio can't send to the private,
+//   Entra-only Application Insights, so this returns no rows. The property names are the ones the
+//   Ask Foundry topic logs (copilot-studio/topics/ask-foundry.yaml).
+//   VERIFY: if you turn C1 on, check them in AppEvents before relying on this function.
 AppEvents
 | where TimeGenerated between (start .. end)
 | where Name startswith "foundry.call."

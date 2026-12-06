@@ -13,9 +13,13 @@
                  Run by a Power Platform admin. Warns that linking changes networking for every
                  supported connector in the environment and can cause up to 30 minutes of
                  instability, then asks for the environment ID to be typed. Never replaces a
-                 policy that's already linked (no -Swap). Records the link in the reuse ledger.
-    -Unlink      Unlinks it with Disable-SubnetInjection (same warning and confirmation) and
-                 removes the ledger entry. Needed before the delegated subnets can be deleted.
+                 policy that's already linked (no -Swap). Records the link in the reuse ledger
+                 and sets ENTERPRISE_POLICY_LINKED=true in azd: Power Platform rejects updates to
+                 a linked policy (EnterprisePolicyUpdateNotAllowed), so azd provision then leaves
+                 it alone.
+    -Unlink      Unlinks it with Disable-SubnetInjection (same warning and confirmation),
+                 removes the ledger entry and sets ENTERPRISE_POLICY_LINKED=false. Needed before
+                 the delegated subnets can be deleted, or to change the policy.
     -Diagnose    After the link: Get-EnvironmentRegion, then Test-DnsResolution and
                  Test-NetworkConnectivity (443) to the APIM gateway host from the delegated subnet
                  in each region (smoke test S1 and validation item V3). Writes the result to
@@ -140,6 +144,14 @@ $linkChildId = "powerplatform:/environments/$ppEnvironmentId/subnetInjection"
 function Add-LinkToLedger {
     $children = ConvertTo-Json -Compress -InputObject @(@{ childId = $linkChildId; parentResourceId = $policyId; type = 'powerPlatformPolicyLink'; environmentId = $ppEnvironmentId })
     Invoke-Ledger @('add-children', '--ledger', $ledger, '--source', 'scripts/15-enterprise-policy.ps1 -Link', '--children', $children)
+    Write-LinkedFlag 'true'
+}
+
+function Write-LinkedFlag([string]$Value) {
+    <# azd provision can't update a linked policy (EnterprisePolicyUpdateNotAllowed), so main.bicepparam skips it while this is true. #>
+    $r = Invoke-NativeCommand -FilePath 'azd' -ArgumentList @('env', 'set', 'ENTERPRISE_POLICY_LINKED', $Value, '--environment', $envName)
+    if ($r.ExitCode -ne 0) { throw "azd env set ENTERPRISE_POLICY_LINKED failed: $($r.StdErr)" }
+    Write-Host "azd: ENTERPRISE_POLICY_LINKED=$Value"
 }
 
 switch ($PSCmdlet.ParameterSetName) {
@@ -173,7 +185,7 @@ switch ($PSCmdlet.ParameterSetName) {
         $linked = Get-LinkedPolicyId $ppEnvironmentId $tenantId
         if (-not $linked) {
             Write-Host 'No enterprise policy is linked to the environment.' -ForegroundColor Yellow
-            if ($PSCmdlet.ShouldProcess($ledger, 'Remove the policy link entry')) { Invoke-Ledger @('remove-children', '--ledger', $ledger, '--child-id', $linkChildId) }
+            if ($PSCmdlet.ShouldProcess($ledger, 'Remove the policy link entry')) { Invoke-Ledger @('remove-children', '--ledger', $ledger, '--child-id', $linkChildId); Write-LinkedFlag 'false' }
             return
         }
         if ($linked -ine $policyId) { throw "The environment has another enterprise policy linked ($($linked.Split('/')[-1])), not this repo's. Nothing was changed." }
@@ -182,6 +194,7 @@ switch ($PSCmdlet.ParameterSetName) {
             $ok = Disable-SubnetInjection -EnvironmentId $ppEnvironmentId -TenantId $tenantId
             if ($ok -ne $true) { throw 'Disable-SubnetInjection did not report success.' }
             Invoke-Ledger @('remove-children', '--ledger', $ledger, '--child-id', $linkChildId)
+            Write-LinkedFlag 'false'
             Write-Host 'Unlinked. Connections may be unstable for up to 30 minutes.' -ForegroundColor Green
         }
     }

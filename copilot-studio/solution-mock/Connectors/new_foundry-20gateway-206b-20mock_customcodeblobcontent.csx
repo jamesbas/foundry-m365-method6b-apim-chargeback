@@ -43,8 +43,8 @@ public class Script : ScriptBase
 
         if (input.IndexOf(ThrottleTrigger, StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            // VERIFY: the body APIM's llm-token-limit returns with a 429; the topic should rely only
-            // on the status code and the Retry-After header.
+            // Same body as the real gateway's llm-token-limit 429 (checked December 2026:
+            // {"statusCode": 429, "message": "Token limit is exceeded. Try again in N seconds."}).
             var throttled = Json((HttpStatusCode)429, new JObject
             {
                 ["statusCode"] = 429,

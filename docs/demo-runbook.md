@@ -86,6 +86,16 @@ subnets (containers in the `ppVnet1Prefix` and `ppVnet2Prefix` ranges): V3 PASS.
 **Unlinking** (before teardown): `./scripts/15-enterprise-policy.ps1 -Unlink`, same warning and
 confirmation. The delegated subnets can't be deleted while the policy is linked.
 
+**Reprovisioning while linked.** Power Platform rejects any update to a linked policy:
+`azd provision` failed with `EnterprisePolicyUpdateNotAllowed` ("Please unlink these environments
+... to perform update") in December 2026, even with nothing to change. So `-Link` sets
+`ENTERPRISE_POLICY_LINKED=true` in azd (discovery sets it from the ledger too) and
+`main.bicepparam` then leaves the policy out of the deployment; `-Unlink` sets it back to `false`.
+With that, changing the token limits and rerunning `azd provision` worked with the policy linked.
+To change the policy itself (for example its subnets), unlink, provision, then link again. If the
+admin linked in the admin center, run `-Link` once anyway: it sees the existing link, records it
+and sets the flag without changing anything.
+
 ## 3. Private APIM (BUILD-SPEC 7.4)
 
 Discovery picks the path and writes `APIM_PATH`:
@@ -408,8 +418,8 @@ Application Insights, which has local auth disabled and public ingestion disable
 calls after the setting was saved and published, from the test pane, Teams and Copilot Chat,
 reached the gateway, but no `foundry.call.*` event (or any other Copilot Studio telemetry) reached
 `AppEvents` within 15 minutes. Copilot Studio sends with a connection string from the Microsoft
-service, so the likely cause is that this Application Insights accepts neither.
-<!-- VERIFY: which of the two settings blocks Copilot Studio. Not tested: Q3 declined the dedicated resource that would show it. -->
+service, so the likely cause is that this Application Insights accepts neither. Which of the two
+settings blocks it wasn't tested: that needs the dedicated resource Q3 declined.
 
 **Decision (Q3, December 2026): C1 is dropped; no dedicated Application Insights.** BUILD-SPEC
 7.8 step 2 would create an `appi-<prefix>-studio` with public ingestion and/or local auth enabled,

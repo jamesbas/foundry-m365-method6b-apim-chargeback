@@ -55,6 +55,8 @@ $Graph = 'https://graph.microsoft.com/v1.0'
 $ScopeValue = 'Agent.Invoke'
 # Azure CLI's well-known public client ID (Learn: "Azure CLI" first-party application).
 $AzureCliAppId = '04b07795-8ddb-461a-bbee-02f9e1bf7b46'
+# First-party "Azure Machine Learning Services" app, which owns https://ai.azure.com (userPassthrough).
+$AzureMachineLearningServicesAppId = '18a66f5f-dbdf-4c17-9dd7-1634712a9cbe'
 # Apps that define no app roles are assigned with the default role ID (Graph appRoleAssignment).
 $DefaultAppRoleId = '00000000-0000-0000-0000-000000000000'
 
@@ -253,11 +255,13 @@ if ($authMode -eq 'gatewayAudience') {
     $access = if ($gateway) { @{ resourceAppId = $gateway['appId']; resourceAccess = @(@{ id = $scopeId; type = 'Scope' }) } } else { $null }
 } else {
     # The permission is user_impersonation (an Azure CLI token for https://ai.azure.com carries that
-    # scp; V6, December 2026). VERIFY: which application owns https://ai.azure.com. Learn says "add
-    # the Foundry resource's user_impersonation delegated permission" without naming it, and in the
-    # demo tenant no service principal listed https://ai.azure.com in servicePrincipalNames, so this
-    # lookup fails there. Add the permission in the Entra admin center if it does.
+    # scp; V6, December 2026) on the first-party "Azure Machine Learning Services" app, which owns
+    # https://ai.azure.com (checked in two tenants in December 2026: appOwnerOrganizationId is the
+    # Microsoft Services tenant, and user_impersonation has the same ID in both). Older tenants'
+    # service principal for it doesn't list https://ai.azure.com in servicePrincipalNames, so fall
+    # back to its app ID.
     $ai = @(Get-GraphList "/servicePrincipals$(Get-Filter "servicePrincipalNames/any(n:n eq 'https://ai.azure.com')")") | Select-Object -First 1
+    if (-not $ai) { $ai = @(Get-GraphList "/servicePrincipals$(Get-Filter "appId eq '$AzureMachineLearningServicesAppId'")") | Select-Object -First 1 }
     $aiScope = if ($ai) { @($ai['oauth2PermissionScopes']) | Where-Object { $_ -and $_['value'] -eq 'user_impersonation' } | Select-Object -First 1 } else { $null }
     if (-not $aiScope) { throw 'userPassthrough: no user_impersonation permission found on the https://ai.azure.com service principal in this tenant. Check it in the Entra admin center.' }
     $access = @{ resourceAppId = $ai['appId']; resourceAccess = @(@{ id = $aiScope['id']; type = 'Scope' }) }

@@ -20,11 +20,11 @@ beginDialog:
               activity: You've reached your token limit for now. Please try again in a minute.
 
         - id: tokenQuotaReached
-          condition: ="code 403" in System.Error.Message && "Token quota is exceeded" in System.Error.Message
+          condition: =(System.Error.Code = "ConnectorAuthorizationError" && "HTTP 403" in System.Error.Message) || ("code 403" in System.Error.Message && "Token quota is exceeded" in System.Error.Message)
           actions:
             - kind: SendActivity
               id: sendTokenQuota
-              activity: You've used your token quota for this period. Please try again later.
+              activity: You've used your token quota for this period. Please try again later, or contact your admin if this keeps happening.
 
       elseActions:
         - kind: ConditionGroup

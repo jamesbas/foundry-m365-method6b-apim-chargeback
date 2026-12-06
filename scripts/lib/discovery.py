@@ -201,6 +201,9 @@ class Discovery:
         allow_create_on_unfit: bool = False,
     ) -> None:
         self.facts = facts
+        self.previous_children: list[Json] = list(
+            (previous_ledger or {}).get("children") or []
+        )
         self.resources: list[Json] = list(facts.get("resources") or [])
         self.companion: dict[str, str] = dict(facts.get("companion") or {})
         self.params: Json = dict(facts.get("parameters") or {})
@@ -1908,7 +1911,20 @@ class Discovery:
                     f"This environment has {len(mine)} enterprise policies ({names}).",
                 )
             else:
-                self.managed(key, label, mine, {"REUSE_ENTERPRISE_POLICY": "false"})
+                linked = any(
+                    c.get("type") == "powerPlatformPolicyLink"
+                    and same(c.get("parentResourceId"), mine[0]["id"])
+                    for c in self.previous_children
+                )
+                # A linked policy can't be updated (EnterprisePolicyUpdateNotAllowed), so
+                # main.bicepparam skips it; scripts/15-enterprise-policy.ps1 keeps this flag current.
+                azd = {
+                    "REUSE_ENTERPRISE_POLICY": "false",
+                    "ENTERPRISE_POLICY_LINKED": "true" if linked else "false",
+                }
+                if linked:
+                    azd["ENTERPRISE_POLICY_ID"] = str(mine[0]["id"])
+                self.managed(key, label, mine, azd)
             return
         res, source, ok = self.single(
             key, label, (candidates, source, error), "ENTERPRISE_POLICY_ID"
@@ -1924,7 +1940,10 @@ class Discovery:
                     "new",
                     detail="M2 creates it; a Power Platform admin links it to the environment (manual).",
                     owner="this repo",
-                    azd={"REUSE_ENTERPRISE_POLICY": "false"},
+                    azd={
+                        "REUSE_ENTERPRISE_POLICY": "false",
+                        "ENTERPRISE_POLICY_LINKED": "false",
+                    },
                 )
             )
             return

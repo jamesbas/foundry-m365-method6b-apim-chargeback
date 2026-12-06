@@ -56,8 +56,11 @@ param gatewayVnetId = readEnvironmentVariable('GATEWAY_VNET_ID', '')
 param apimPrivateIpAddress = readEnvironmentVariable('APIM_PRIVATE_IP', '')
 param apimDnsZoneId = readEnvironmentVariable('APIM_DNS_ZONE_ID', '')
 // Discovery sets REUSE_* to true only when it found someone else's resource to reuse.
+// ENTERPRISE_POLICY_LINKED (scripts/15-enterprise-policy.ps1 -Link, or discovery from the ledger):
+// Power Platform rejects any update to a linked policy (EnterprisePolicyUpdateNotAllowed), so
+// provision leaves this repo's own policy as it is until -Unlink.
 param deployPpNetwork = readEnvironmentVariable('REUSE_PP_NETWORK', 'false') != 'true'
-param deployEnterprisePolicy = readEnvironmentVariable('REUSE_ENTERPRISE_POLICY', 'false') != 'true'
+param deployEnterprisePolicy = readEnvironmentVariable('REUSE_ENTERPRISE_POLICY', 'false') != 'true' && readEnvironmentVariable('ENTERPRISE_POLICY_LINKED', 'false') != 'true'
 param ppVnet1Id = readEnvironmentVariable('PP_VNET1_ID', '')
 param ppSubnet1Id = readEnvironmentVariable('PP_SUBNET1_ID', '')
 param ppVnet2Id = readEnvironmentVariable('PP_VNET2_ID', '')

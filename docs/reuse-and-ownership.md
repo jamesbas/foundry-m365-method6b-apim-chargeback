@@ -79,7 +79,7 @@ value discovery wrote on an earlier run isn't treated as an operator override; c
 |---|---|---|
 | `vnetPeering` | `azd provision` (postprovision hook) | Gateway VNet (path A: the companion's jump box VNet) |
 | `privateDnsZoneLink` | `azd provision` (postprovision hook) | APIM private DNS zone (path A) |
-| `powerPlatformPolicyLink` | `scripts/15-enterprise-policy.ps1 -Link`; removed by `-Unlink` | Enterprise policy (the link lives in Power Platform) |
+| `powerPlatformPolicyLink` | `scripts/15-enterprise-policy.ps1 -Link` (also sets `ENTERPRISE_POLICY_LINKED=true`, so `azd provision` skips the linked policy); removed by `-Unlink` | Enterprise policy (the link lives in Power Platform) |
 | `apimPrivateEndpoint` | `azd provision`, path B | Reused APIM (the private endpoint itself is created here and tagged) |
 | `settingChange` (`publicNetworkAccess`, with `before` and `after`) | `scripts/10-apim-private.ps1`, path B, recorded before the change | Reused APIM |
 | `roleAssignment` (with `role`) | `azd provision` (postprovision hook), from `modules/rbac.bicep` | Reused Foundry project, Application Insights or workspace |
