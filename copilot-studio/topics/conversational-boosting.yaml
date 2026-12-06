@@ -1,0 +1,23 @@
+# Conversational boosting system topic: send every message that no topic matches to Ask Foundry.
+# Topics > System > Conversational boosting > More (...) > Open code editor, replace everything with
+# this file, and Save. Replace new_FoundryAssistant6B with your agent's schema name; the Ask Foundry
+# topic's own code editor shows it in the dialog name (<schema>.topic.AskFoundry).
+#
+# Why: with classic orchestration only messages that match the Ask Foundry trigger ("Ask Foundry
+# ...") reach the connector. Anything else ran this topic's default (Create generative answers),
+# which answered from the model's general knowledge without calling the gateway, so nothing was
+# throttled or charged. Checked in a demo tenant (December 2026): with this redirect, plain
+# questions in the test pane, Teams and Microsoft 365 Copilot Chat all reached the gateway.
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnUnknownIntent
+  id: main
+  priority: -1
+  actions:
+    - kind: BeginDialog
+      id: redirectAskFoundry
+      dialog: new_FoundryAssistant6B.topic.AskFoundry
+
+    - kind: EndDialog
+      id: end-topic
+      clearTopicQueue: true

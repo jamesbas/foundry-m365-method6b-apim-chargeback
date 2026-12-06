@@ -1,0 +1,57 @@
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  intent:
+    displayName: Ask Foundry
+    triggerQueries:
+      - Ask Foundry
+      - Ask the Foundry agent
+      - Question for the Foundry agent
+      - Ask the data assistant
+
+  actions:
+    - kind: SetVariable
+      id: setQuestion
+      variable: init:Topic.Question
+      value: =System.Activity.Text
+
+    - kind: LogCustomTelemetryEvent
+      id: logCallStart
+      eventName: foundry.call.start
+      properties: "={userId: System.User.Id, conversationId: System.Conversation.Id, agentName: \"fm6b-6b-agent\"}"
+
+    - kind: InvokeConnectorAction
+      id: invokeConnectorAction_v304Fq
+      input:
+        binding:
+          input: =Topic.Question
+          previous_response_id: =Global.FoundryResponseId
+
+      output:
+        kind: SingleVariableOutputBinding
+        variable: Topic.AgentReply
+
+      connectionReference: new_FoundryAssistant6B.shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989.b5a45ce8761447d29bf50509c34f93e0
+      connectionProperties:
+        name: new_FoundryAssistant6B.shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989.b5a45ce8761447d29bf50509c34f93e0
+        mode: Invoker
+
+      operationId: InvokeAgent
+
+    - kind: SetVariable
+      id: setResponseId
+      variable: Global.FoundryResponseId
+      value: =Topic.AgentReply.id
+
+    - kind: LogCustomTelemetryEvent
+      id: logCallEnd
+      eventName: foundry.call.end
+      properties: "={userId: System.User.Id, conversationId: System.Conversation.Id, agentName: \"fm6b-6b-agent\", responseId: Topic.AgentReply.id, status: Topic.AgentReply.status}"
+
+    - kind: SendActivity
+      id: sendReply
+      activity: "{Topic.AgentReply.output_text}"
+
+inputType: {}
+outputType: {}

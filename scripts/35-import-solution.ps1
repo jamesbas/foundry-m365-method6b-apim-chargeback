@@ -15,7 +15,9 @@
     temporary folder that replaces copilot-studio/solution/. Use it after building or changing the
     agent in Copilot Studio, then review the diff and commit. The export holds no secrets:
     connections stay in the environment, and the connector's client secret is never part of a
-    solution.
+    solution. The tenant ID, both app IDs and the APIM host in the exported connector become
+    {{AZURE_TENANT_ID}}, {{ENTRA_CONNECTOR_APP_ID}}, {{ENTRA_GATEWAY_APP_ID}} and
+    {{APIM_GATEWAY_HOST}}; import fills them back in from the azd environment.
 
     -Mock: the same, for the test-only solution built against the mock connector
     (scripts/30-build-connector.ps1 -Mock), in copilot-studio/solution-mock/ (default name
@@ -66,6 +68,43 @@ function Invoke-Pac([string[]]$Arguments) {
     return $r.StdOut
 }
 
+function Invoke-PacWithRetry([string[]]$Arguments) {
+    <# pac sometimes can't open a zip it has just written (antivirus scanning it), so retry briefly. #>
+    for ($i = 1; ; $i++) {
+        try { return Invoke-Pac $Arguments }
+        catch {
+            if ($i -ge 4 -or "$_" -notmatch 'being used by another process') { throw }
+            Start-Sleep -Seconds (5 * $i)
+        }
+    }
+}
+
+# Tenant-specific values in the exported connector, swapped for {{NAME}} tokens on export and
+# back from the azd environment on import, so no tenant, app ID or host is committed.
+$TokenNames = @('AZURE_TENANT_ID', 'ENTRA_CONNECTOR_APP_ID', 'ENTRA_GATEWAY_APP_ID', 'APIM_GATEWAY_HOST')
+
+function Convert-SolutionToken([string]$Folder, [hashtable]$Values, [switch]$ToTokens) {
+    <# Replaces azd values with {{NAME}} tokens (-ToTokens) or tokens with values, in every text file. #>
+    $pairs = @(foreach ($n in $TokenNames) {
+        $v = Get-Value $Values $n
+        if ($v) { , @($v, "{{$n}}") }
+    })
+    $changed = 0
+    foreach ($file in Get-ChildItem $Folder -Recurse -File -Include '*.json', '*.xml', '*.yaml', 'data') {
+        $text = [IO.File]::ReadAllText($file.FullName)
+        $new = $text
+        foreach ($p in $pairs) {
+            $new = if ($ToTokens) { $new.Replace($p[0], $p[1], [StringComparison]::OrdinalIgnoreCase) } else { $new.Replace($p[1], $p[0]) }
+        }
+        if (-not $ToTokens) {
+            $left = [regex]::Matches($new, '\{\{([A-Z_]+)\}\}') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -in $TokenNames } | Select-Object -Unique
+            if ($left) { throw "$($left -join ', ') not set in the azd environment, so $($file.Name) can't be filled in." }
+        }
+        if ($new -ne $text) { [IO.File]::WriteAllText($file.FullName, $new); $changed++ }
+    }
+    return $changed
+}
+
 function Get-SolutionVersion([string]$EnvironmentId, [string]$Name) {
     <# The solution's version in the environment, or '' if it isn't there. Parses the pac table output. #>
     $line = (Invoke-Pac @('solution', 'list', '--environment', $EnvironmentId)) -split "`n" | Where-Object { $_ -match "^\s*$([regex]::Escape($Name))\s" } | Select-Object -First 1
@@ -98,12 +137,13 @@ if ($Export) {
     Invoke-Pac @('solution', 'export', '--name', $name, '--path', $zip, '--environment', $envId, '--overwrite') | Out-Null
     $staging = Join-Path $OutDir "unpack-$name"
     if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
-    Invoke-Pac @('solution', 'unpack', '--zipfile', $zip, '--folder', $staging, '--packagetype', 'Unmanaged') | Out-Null
+    Invoke-PacWithRetry @('solution', 'unpack', '--zipfile', $zip, '--folder', $staging, '--packagetype', 'Unmanaged') | Out-Null
+    $tokenized = Convert-SolutionToken $staging $values -ToTokens
     New-Item -ItemType Directory -Path $SolutionDir -Force | Out-Null
     Get-ChildItem $SolutionDir -Force | Where-Object { $_.Name -ne '.gitkeep' } | Remove-Item -Recurse -Force
     Copy-Item (Join-Path $staging '*') $SolutionDir -Recurse -Force
     Remove-Item $staging -Recurse -Force
-    Write-Host "Exported $name ($(Get-SolutionVersion $envId $name)) into $([IO.Path]::GetRelativePath($RepoRoot, $SolutionDir)). Review with git diff, then commit." -ForegroundColor Green
+    Write-Host "Exported $name ($(Get-SolutionVersion $envId $name)) into $([IO.Path]::GetRelativePath($RepoRoot, $SolutionDir)); replaced tenant values with {{tokens}} in $tokenized file(s). Review with git diff, then commit." -ForegroundColor Green
     return
 }
 
@@ -112,7 +152,12 @@ if (-not (Test-Path $solutionXml)) {
 }
 $before = Get-SolutionVersion $envId $name
 if ($PSCmdlet.ShouldProcess($envId, "Import solution $name (in the environment: $(if ($before) { $before } else { 'not yet' }))")) {
-    Invoke-Pac @('solution', 'pack', '--zipfile', $zip, '--folder', $SolutionDir, '--packagetype', 'Unmanaged') | Out-Null
+    $staging = Join-Path $OutDir "pack-$name"
+    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    Copy-Item $SolutionDir $staging -Recurse
+    Convert-SolutionToken $staging $values | Out-Null
+    Invoke-Pac @('solution', 'pack', '--zipfile', $zip, '--folder', $staging, '--packagetype', 'Unmanaged') | Out-Null
+    Remove-Item $staging -Recurse -Force
     $importArgs = @('solution', 'import', '--path', $zip, '--environment', $envId, '--publish-changes')
     if ($SettingsFile) { $importArgs += @('--settings-file', $SettingsFile) }
     Invoke-Pac $importArgs | Out-Null

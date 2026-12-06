@@ -345,12 +345,14 @@ doesn't allow custom connectors.
 3. Copy the connector's **Redirect URL**, `azd env set CONNECTOR_REDIRECT_URI <URL>`, rerun
    `./scripts/05-entra-apps.ps1`.
 4. A tenant admin grants admin consent on `<prefix>-6b-connector` (section 4).
-5. Build the agent, the **Ask Foundry** topic and the **On Error** token-limit branch
-   (`copilot-studio/topics/on-error.yaml`) in Copilot Studio (first time only), with
-   **Log conversation details** and **Log sensitive Activity properties** off.
-6. Publish to Teams and Microsoft 365 Copilot, share with the test user group; a Teams admin
-   approves the app if your tenant requires it.
-7. A test user chats in Teams and signs in to the connector once (first use).
+5. Build the agent (classic orchestration), the **Ask Foundry** topic, the **On Error**
+   token-limit branch (`copilot-studio/topics/on-error.yaml`) and the **Conversational boosting**
+   redirect (`copilot-studio/topics/conversational-boosting.yaml`) in Copilot Studio (first time
+   only), with **Log conversation details** and **Log sensitive Activity properties** off.
+6. Publish to Teams and Microsoft 365 Copilot, share with the test user group (**Availability
+   options > Show to my teammates and shared users**); a Teams admin approves the app if your
+   tenant requires it.
+7. A test user chats in Teams and selects **Allow** on the **Connect to continue** card (first use).
 
 **Check (done when for M6):** the user gets the Foundry agent's answer in Teams, and the call shows
 up with that user's object ID:
@@ -362,6 +364,24 @@ fn6b_GatewayCalls(ago(1h), now())
 
 `CallerIpAddress` should be an address in a delegated subnet (`10.251.0.0/27` or `10.252.0.0/27`),
 which shows the call came through Power Platform virtual network support (V10).
+
+**Result in a demo tenant (December 2026), one user (the tenant admin):**
+
+- **Test pane, Teams and Microsoft 365 Copilot Chat** all answered through the gateway. Each call
+  came from `10.252.0.4` or `10.252.0.5` (the westus delegated subnet) with the validated user's
+  object ID (V10 PASS, T1 PARTIAL). Copilot Chat worked without a Microsoft 365 Copilot licence,
+  billed to the environment's pay-as-you-go plan (T2 partial).
+- Follow-up questions kept context in Teams (`previous_response_id`).
+- **Sign-in UX (V4):** Teams and Copilot Chat each showed a **Connect to continue** card on first
+  use; **Allow** was enough because the user already had a connection from the test pane.
+- **Orchestration matters.** Before the agent was switched to classic orchestration and the
+  Conversational boosting redirect was added, plain questions in Teams and Copilot Chat were
+  answered from the model's general knowledge and never reached the gateway: no throttling and no
+  chargeback for those answers. Check `fn6b_GatewayCalls` after every channel test.
+- The first connector call after linking the environment returned HTTP 503 from Power Platform
+  and never reached APIM; the retry worked.
+- The agent's Teams link said "This app cannot be found" until the agent was shared with
+  **Show to my teammates and shared users**.
 
 `System.User.Id` in Copilot Studio is the token's `sub` claim, not the Entra object ID, so
 Copilot Studio events (C1) join gateway calls on the response ID, which both record.
@@ -382,10 +402,31 @@ Checked in December 2026 for five calls to `demo-prompt-agent`: one span each, m
 `gpt-4.1-2025-04-14`, and the same token counts as the gateway (361 in, 3 out). That's the first
 V2 data point; agents that call tools are tested in T5.
 
-**C1 (blocked).** Copilot Studio events need the agent from section 6, which needs a Power Platform
-environment **in the same tenant as this repo's Azure subscription** (the enterprise policy can only
-be linked there). Once it exists, connect the agent to Application Insights as BUILD-SPEC 7.8
-describes, and check `AppEvents` for `foundry.call.start` and `foundry.call.end` with no message text.
+**C1 (V7 FAIL against the companion's Application Insights).** In a demo tenant (December 2026)
+the agent was connected (**Settings > Advanced > Application Insights**) to the companion's
+Application Insights, which has local auth disabled and public ingestion disabled. Four Ask Foundry
+calls after the setting was saved and published, from the test pane, Teams and Copilot Chat,
+reached the gateway, but no `foundry.call.*` event (or any other Copilot Studio telemetry) reached
+`AppEvents` within 15 minutes. Copilot Studio sends with a connection string from the Microsoft
+service, so the likely cause is that this Application Insights accepts neither.
+<!-- VERIFY: which of the two settings blocks Copilot Studio. Not tested: Q3 declined the dedicated resource that would show it. -->
+
+**Decision (Q3, December 2026): C1 is dropped; no dedicated Application Insights.** BUILD-SPEC
+7.8 step 2 would create an `appi-<prefix>-studio` with public ingestion and/or local auth enabled,
+the only place the repo would relax "no public access, Entra auth only". The operator declined it
+because:
+
+- Chargeback doesn't need C1. Every gateway call (C2) carries the user's object ID from the token
+  APIM validated, and C3 and C4 add tokens and model per response ID. C1 only adds Copilot
+  Studio's side of the conversation (its `System.User.Id` is the `sub` claim, not the object ID),
+  so it would join on the response ID and add no attribution.
+- An Application Insights that accepts public, key-based ingestion is an exception to the
+  demo's security posture, for telemetry the demo doesn't use.
+
+So V7 stays FAIL in `out/findings.md`. That's the expected result, not a defect. `fn6b_StudioEvents`
+and the workbook stay empty. The topic's **Log custom event** nodes are harmless and can stay; to
+remove the setting, clear the agent's **Application Insights** connection string. To revisit, follow
+BUILD-SPEC 7.8 step 2 and record the exception in `docs/reuse-and-ownership.md`.
 
 ## 8. KQL functions (BUILD-SPEC 10)
 
@@ -402,7 +443,7 @@ python tests/kql/run_kql_tests.py --smoke    # call each deployed function over 
 |---|---|
 | `fn6b_GatewayCalls` | One row per foundry-agent call: user (from the validated token), agent, response ID, status, caller IP |
 | `fn6b_GatewayTokens` | Tokens per call from `ApiManagementGatewayLlmLog`, else the policy's usage trace |
-| `fn6b_StudioEvents` | Copilot Studio `foundry.call.*` events, test canvas excluded (empty until M6/M7) |
+| `fn6b_StudioEvents` | Copilot Studio `foundry.call.*` events, test canvas excluded (empty: C1 is dropped, Q3) |
 | `fn6b_AgentRuns` | Foundry model calls and per-model tokens per response ID (the companion's `fn_FoundrySpans()`) |
 | `fn6b_Usage` | Calls joined to tokens (`CorrelationId`) and Foundry runs (`ResponseId`) |
 | `fn6b_Chargeback` | Cost by day, user, cost center, agent and model, with `AttributionMethod` and `Confidence` |

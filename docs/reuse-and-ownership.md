@@ -143,7 +143,7 @@ leaves them out of the address overlap check; it never reuses them as someone el
 | Private DNS zones | VNet links to the delegated VNets |
 | Foundry VNet and jump box VNet | Peerings with the delegated VNets (and, paths B and C, the gateway VNet) |
 | Log Analytics workspace | `fn6b_*` saved functions; missing reference tables. Never the companion's tables or `fn_*` functions |
-| Application Insights | Nothing; APIM's logger only writes to it |
+| Application Insights | Nothing; APIM's logger only writes to it. Copilot Studio (C1) can't send to it because local auth and public ingestion are off, and by decision Q3 no relaxed Copilot Studio Application Insights is created (BUILD-SPEC 7.8 step 2 isn't used) |
 
 Tags on reused resources are never changed.
 

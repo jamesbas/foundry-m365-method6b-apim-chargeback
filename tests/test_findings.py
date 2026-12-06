@@ -105,6 +105,44 @@ def test_throttling_and_privacy_and_subnet_rules() -> None:
     assert by_id(findings.evaluate(facts(callerIps=["10.252.0.6"])))["V10"] == "PASS"
 
 
+def test_copilot_studio_traffic_rules() -> None:
+    # Calls from the delegated subnets are Copilot Studio traffic, even without its telemetry.
+    one = facts(studioCalls={"ok": 4, "attributed": 4, "users": 1})
+    statuses = by_id(findings.evaluate(one))
+    assert (statuses["T1"], statuses["T2"], statuses["V4"]) == (
+        "PARTIAL",
+        "NOT RUN",
+        "NOT RUN",
+    )
+    assert statuses["V7"] == "FAIL"
+    private = {"disableLocalAuth": True, "ingestion": "Disabled"}
+    two = facts(
+        studioCalls={"ok": 6, "attributed": 6, "users": 2},
+        studioEventsAll=3,
+        studioTelemetry=[{"name": "appi-a", "n": 3, **private}],
+    )
+    statuses = by_id(findings.evaluate(two))
+    assert (statuses["T1"], statuses["V7"]) == ("NOT RUN", "PASS")
+    # Events in a relaxed Application Insights are the Section 7.8 exception, not a PASS.
+    relaxed = facts(
+        studioEventsAll=2,
+        studioTelemetry=[
+            {
+                "name": "appi-studio",
+                "n": 2,
+                "disableLocalAuth": False,
+                "ingestion": "Enabled",
+            }
+        ],
+    )
+    statuses = by_id(findings.evaluate(relaxed))
+    assert (statuses["T1"], statuses["T2"], statuses["V7"]) == (
+        "NOT RUN",
+        "NOT RUN",
+        "PARTIAL",
+    )
+
+
 def test_subnet_diagnostics_rule() -> None:
     assert by_id(findings.evaluate(facts()))["V3"] == "BLOCKED"
     assert by_id(findings.evaluate(facts(policyLinked=True)))["V3"] == "NOT RUN"

@@ -1,0 +1,31 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ImportExportXml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" OrganizationVersion="9.2.26104.168" OrganizationSchemaType="Standard" CRMServerServiceabilityVersion="9.2.26104.00168">
+  <Entities />
+  <Roles />
+  <Workflows />
+  <FieldSecurityProfiles />
+  <Templates />
+  <EntityMaps />
+  <EntityRelationships />
+  <OrganizationSettings />
+  <optionsets />
+  <CustomControls />
+  <EntityDataProviders />
+  <Connectors />
+  <connectionreferences>
+    <connectionreference connectionreferencelogicalname="new_FoundryAssistant6B.shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989.b5a45ce8761447d29bf50509c34f93e0">
+      <connectionreferencedisplayname>new_FoundryAssistant6B.shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989.b5a45ce8761447d29bf50509c34f93e0</connectionreferencedisplayname>
+      <connectorid>/providers/Microsoft.PowerApps/apis/shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989</connectorid>
+      <customconnectorid>
+        <connectorid>7abc0da2-47f1-f111-84eb-6045bd030fa2</connectorid>
+      </customconnectorid>
+      <iscustomizable>0</iscustomizable>
+      <promptingbehavior>0</promptingbehavior>
+      <statecode>0</statecode>
+      <statuscode>1</statuscode>
+    </connectionreference>
+  </connectionreferences>
+  <Languages>
+    <Language>1033</Language>
+  </Languages>
+</ImportExportXml>

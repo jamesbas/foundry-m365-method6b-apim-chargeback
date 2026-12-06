@@ -70,12 +70,38 @@ def evaluate(f: Json) -> list[Finding]:
         out.append(Finding(i, title, status, evidence))
 
     exact = int(calls.get("attributed", 0))
-    if studio_events:
+    # Copilot Studio traffic as the gateway saw it: calls from the delegated subnets. Counts only.
+    studio: Json = f.get("studioCalls", {})
+    studio_ok = int(studio.get("ok", 0))
+    studio_users = int(studio.get("users", 0))
+    studio_attributed = int(studio.get("attributed", 0))
+    # foundry.call.* events including the test pane (fn6b_StudioEvents leaves the test pane out).
+    studio_events_all = int(f.get("studioEventsAll", studio_events))
+    has_studio = bool(studio_ok or studio_events_all)
+    by_hand = "Which channel each call came from isn't in the logs; record what you saw in docs/demo-runbook.md."
+    if studio_ok and studio_users >= 2:
         add(
             "T1",
             "Two Teams users attributed correctly",
             "NOT RUN",
-            "Copilot Studio events exist; compare fn6b_GatewayCalls with the test users by hand (tests/test-plan.csv).",
+            f"{studio_attributed} of {studio_ok} Copilot Studio calls from {studio_users} users carry the validated user's object ID; "
+            "compare fn6b_GatewayCalls with the test users by hand (tests/test-plan.csv).",
+        )
+    elif studio_ok:
+        add(
+            "T1",
+            "Two Teams users attributed correctly",
+            "PARTIAL",
+            f"One user only: {studio_attributed} of {studio_ok} Copilot Studio calls carry the validated user's object ID. "
+            "Needs a second test user. " + by_hand,
+        )
+    elif studio_events_all:
+        add(
+            "T1",
+            "Two Teams users attributed correctly",
+            "NOT RUN",
+            "Copilot Studio events exist, but no successful call came from the delegated subnets "
+            "(check PP_VNET1_PREFIX and PP_VNET2_PREFIX); compare fn6b_GatewayCalls with the test users by hand.",
         )
     else:
         add(
@@ -84,7 +110,14 @@ def evaluate(f: Json) -> list[Finding]:
             "BLOCKED",
             f"{NO_STUDIO} Meanwhile {exact} of {ok_calls} successful gateway calls carry the validated user's object ID.",
         )
-    add("T2", "Microsoft 365 Copilot attribution and sign-in UX", "BLOCKED", NO_STUDIO)
+    add(
+        "T2",
+        "Microsoft 365 Copilot attribution and sign-in UX",
+        "NOT RUN" if has_studio else "BLOCKED",
+        f"Check by hand in Microsoft 365 Copilot. {by_hand}"
+        if has_studio
+        else NO_STUDIO,
+    )
 
     if probe:
         t = probe.get("throttling", {})
@@ -276,8 +309,8 @@ def evaluate(f: Json) -> list[Finding]:
     add(
         "V4",
         "Connector sign-in UX in Teams vs Microsoft 365 Copilot",
-        "BLOCKED",
-        NO_STUDIO,
+        "NOT RUN" if has_studio else "BLOCKED",
+        f"Observed by hand, not from logs. {by_hand}" if has_studio else NO_STUDIO,
     )
     sampling = f.get("sampling", {})
     body_bytes: dict[str, int] = f.get("bodyBytes", {})
@@ -325,12 +358,54 @@ def evaluate(f: Json) -> list[Finding]:
             if f.get("authMode") == "gatewayAudience"
             else f"This environment uses {f.get('authMode')}. {NO_STUDIO}",
         )
-    add(
-        "V7",
-        "Copilot Studio telemetry to private, Entra-only Application Insights",
-        "BLOCKED",
-        NO_STUDIO,
-    )
+
+    def appi_text(a: Json) -> str:
+        auth = {True: "disabled", False: "enabled"}.get(
+            a.get("disableLocalAuth"), "unknown"
+        )
+        return f"local auth {auth}, public ingestion {a.get('ingestion') or 'unknown'}"
+
+    configured: Json = f.get("appInsights", {})
+    # The Application Insights resources the foundry.call.* events actually landed in (_ResourceId).
+    targets: list[Json] = f.get("studioTelemetry", [])
+    if studio_events_all:
+        private = bool(targets) and all(
+            t.get("disableLocalAuth") is True and t.get("ingestion") == "Disabled"
+            for t in targets
+        )
+        where = "; ".join(
+            f"{t.get('name', '?')}: {t.get('n', 0)} event(s), {appi_text(t)}"
+            for t in targets
+        )
+        add(
+            "V7",
+            "Copilot Studio telemetry to private, Entra-only Application Insights",
+            "PASS" if private else "PARTIAL",
+            f"{studio_events_all} foundry.call.* event(s) in AppEvents ({where or 'resource unknown'})."
+            + (
+                ""
+                if private
+                else " They reach an Application Insights that isn't private and Entra-only: record it as the Section 7.8 exception (Q3)."
+            ),
+        )
+    elif studio_ok:
+        add(
+            "V7",
+            "Copilot Studio telemetry to private, Entra-only Application Insights",
+            "FAIL",
+            f"{studio_ok} Copilot Studio call(s) reached the gateway, but no foundry.call.* events reached AppEvents. "
+            f"Application Insights: {appi_text(configured)}. "
+            "Calls made before the connection string was set don't count; if unsure, make a new Ask Foundry call and rerun. "
+            "Expected in this repo: C1 is dropped (Q3) rather than relaxing Application Insights (Section 7.8 step 2); "
+            "chargeback uses the gateway's validated user.",
+        )
+    else:
+        add(
+            "V7",
+            "Copilot Studio telemetry to private, Entra-only Application Insights",
+            "BLOCKED",
+            NO_STUDIO,
+        )
     add(
         "V8",
         "No consumer of the reused APIM's public endpoint",
@@ -523,6 +598,45 @@ def gather(values: dict[str, str], days: int, probe: Json | None) -> Json:
     facts["delegatedPrefixes"] = [
         values.get("PP_VNET1_PREFIX", "10.251.0.0/24"),
         values.get("PP_VNET2_PREFIX", "10.252.0.0/24"),
+    ]
+    in_subnets = " or ".join(
+        f"ipv4_is_in_range(CallerIpAddress, '{p}')" for p in facts["delegatedPrefixes"]
+    )
+    facts["studioCalls"] = q(
+        f"fn6b_GatewayCalls({rng}) | where {in_subnets}"
+        " | summarize ok = countif(ResponseCode == 200), attributed = countif(ResponseCode == 200 and isnotempty(UserOid)), users = dcountif(UserOid, isnotempty(UserOid))"
+    )[0]
+
+    def appi_props(resource_id: str) -> Json:
+        if not resource_id:
+            return {}
+        return (
+            az_json(
+                [
+                    "resource",
+                    "show",
+                    "--ids",
+                    resource_id,
+                    "--query",
+                    "properties.{disableLocalAuth: DisableLocalAuth, ingestion: publicNetworkAccessForIngestion}",
+                ]
+            )
+            or {}
+        )
+
+    facts["appInsights"] = appi_props(values.get("APPLICATIONINSIGHTS_ID", ""))
+    targets = q(
+        f"AppEvents | where TimeGenerated > ago({days}d) and Name startswith 'foundry.call.'"
+        " | summarize n = count() by _ResourceId"
+    )
+    facts["studioEventsAll"] = sum(int(t["n"]) for t in targets)
+    facts["studioTelemetry"] = [
+        {
+            "name": str(t["_ResourceId"]).rstrip("/").split("/")[-1],
+            "n": int(t["n"]),
+            **appi_props(str(t["_ResourceId"])),
+        }
+        for t in targets
     ]
     if probe:
         oids = [u["oid"] for u in probe.get("users", []) if u.get("oid")]

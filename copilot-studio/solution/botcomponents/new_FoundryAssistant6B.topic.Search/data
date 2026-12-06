@@ -1,0 +1,13 @@
+kind: AdaptiveDialog
+beginDialog:
+  kind: OnUnknownIntent
+  id: main
+  priority: -1
+  actions:
+    - kind: BeginDialog
+      id: redirectAskFoundry
+      dialog: new_FoundryAssistant6B.topic.AskFoundry
+
+    - kind: EndDialog
+      id: end-topic
+      clearTopicQueue: true

@@ -10,8 +10,10 @@
 # in this file. A pasted node can't refer to Topic.AgentReply before the connector node that creates
 # it exists (the editor reports "Identifier not recognized" / PowerFxError).
 #
-# Once the connector node is there, reopen the code editor. Checked with the mock in December 2026,
-# Copilot Studio writes it like this; edit it and append the last two nodes:
+# Once the connector node is there, reopen the code editor. Checked with the mock and with the real
+# connector in December 2026, Copilot Studio writes it like this (the real connector also adds
+# connectionProperties.name, equal to the connection reference); edit it and append the last two
+# nodes:
 #
 #    - kind: InvokeConnectorAction
 #      id: invokeConnectorAction_<generated>
@@ -39,11 +41,16 @@
 #      id: sendReply
 #      activity: "{Topic.AgentReply.output_text}"
 #
-# Optional telemetry nodes, added in the designer (Log custom event): "foundry.call.start" before the
-# connector node with userId = System.User.Id (the token's sub claim, not the object ID),
-# conversationId = System.Conversation.Id and agentName; "foundry.call.end" after setResponseId with
-# the same IDs plus responseId = Topic.AgentReply.id and status = Topic.AgentReply.status. No
-# message text.
+# Optional telemetry nodes (Log custom event): "foundry.call.start" before the connector node with
+# userId = System.User.Id (the token's sub claim, not the object ID), conversationId =
+# System.Conversation.Id and agentName; "foundry.call.end" after setResponseId with the same IDs
+# plus responseId = Topic.AgentReply.id and status = Topic.AgentReply.status. No message text.
+# Checked in December 2026, this pasted form saves (set agentName to TARGET_AGENT_NAME):
+#
+#    - kind: LogCustomTelemetryEvent
+#      id: logCallStart
+#      eventName: foundry.call.start
+#      properties: "={userId: System.User.Id, conversationId: System.Conversation.Id, agentName: \"<agent>\"}"
 #
 # A 429 from the gateway doesn't come back to this topic; Copilot Studio runs On Error. Use
 # topics/on-error.yaml for the token-limit message. scripts/35-import-solution.ps1 -Export puts the

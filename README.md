@@ -51,7 +51,7 @@ user identity verified at a gateway.
 | # | Goal | Status in this build (`out/findings.md`) |
 |---|---|---|
 | G1 | Nothing is publicly reachable | Proved: S1, S2 (path A, internal-mode APIM) |
-| G2 | Copilot Studio reaches the private APIM over Power Platform VNet support | **Network path proved** in a demo tenant: the policy is linked and APIM resolves and connects from both delegated subnets (V3). Real Copilot Studio traffic is still to run (T1, T2, V10) |
+| G2 | Copilot Studio reaches the private APIM over Power Platform VNet support | **Proved** in a demo tenant: APIM resolves and connects from both delegated subnets (V3), and real Copilot Studio calls from the test pane, Teams and Microsoft 365 Copilot Chat arrived from a delegated subnet with the user's validated `oid` (V10). One user only (T1 partial) |
 | G3 | The user's identity is verified at the gateway | Proved: S3, S4; every gateway row carries the validated `oid` |
 | G4 | Per-user enforcement | Proved for one user: 429 with `Retry-After` at the limit (T3 partial; needs a second test user) |
 | G5 | Exact per-user chargeback | Proved: priced, attributed rows; gateway tokens match Foundry traces (T4, V1, V2) |
@@ -132,7 +132,8 @@ export. Then call the gateway from inside the VNet with a user token for the gat
 attributed chargeback, the workbook and the reconciliation against Foundry traces.
 
 The findings report marks the Microsoft 365 items (T1, T2, V3, V4, V7, V10) as BLOCKED until
-the front end exists. Add it later without changing the gateway: steps 5, 8 and 9.
+the front end exists; it counts calls from the delegated subnets as Copilot Studio traffic. Add
+the front end later without changing the gateway: steps 5, 8 and 9.
 
 The Copilot Studio side can be built and tested on its own, too, with the mock connector and no
 Azure ([copilot-studio/README.md](copilot-studio/README.md#try-it-with-the-mock-no-azure)). In
@@ -173,8 +174,8 @@ Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/de
 | Target agent | Yes (script 20: reuse, or create a prompt agent) | | Inside the VNet |
 | `foundry-agent` API, policy and logging on APIM | Yes (`azd provision`) | | Reuses the APIM's loggers and diagnostic settings |
 | Gateway smoke tests S1–S4 | Yes (script 25) | | S1, S3, S4 inside the VNet; S2 outside |
-| Custom connector and Copilot Studio solution | Yes (scripts 30, 35; script 30 creates the solution) | Build the agent once; paste the connector secret; a data policy that allows the custom connector | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
-| Publish the agent to Teams and Microsoft 365 Copilot | | Yes | Maker portal and Microsoft 365 admin center ([copilot-studio/README.md](copilot-studio/README.md)) |
+| Custom connector and Copilot Studio solution | Yes (scripts 30, 35; script 30 creates the solution; script 35 swaps tenant values for `{{tokens}}` on export and back on import) | Build the agent once (classic orchestration, Ask Foundry, On Error, Conversational boosting redirect); paste the connector secret; a data policy that allows the custom connector | Needs `POWER_PLATFORM_ENVIRONMENT_ID` and `pac auth create` |
+| Publish the agent to Teams and Microsoft 365 Copilot | | Yes, and share it (**Show to my teammates and shared users**) | Maker portal and Microsoft 365 admin center ([copilot-studio/README.md](copilot-studio/README.md)) |
 | Test conversations | | Yes | `tests/test-plan.csv` |
 | KQL functions and workbook | Yes (`azd provision`) | | Fixture and workbook query tests: `tests/kql/run_kql_tests.py` |
 | Probes, findings, export | Yes (scripts 60, 70, 80) | Review and sign off | Probes inside the VNet |
@@ -186,7 +187,7 @@ Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/de
 
 | # | Source | Workspace table | In this demo | Holds the user? | Method 2 equivalent |
 |---|---|---|---|---|---|
-| C1 | Copilot Studio custom events | `AppEvents` | With the front end | Yes | None |
+| C1 | Copilot Studio custom events | `AppEvents` | No: dropped (Q3). Copilot Studio can't send to the private, Entra-only Application Insights (V7), and a relaxed one was declined | Yes | None |
 | C2 | APIM gateway log and trace | `ApiManagementGatewayLogs` | Yes | Yes, from the validated token | None |
 | C3 | APIM LLM log | `ApiManagementGatewayLlmLog` | Yes (message logging off) | Through C2 (`CorrelationId`) | C5 |
 | C4 | Foundry server-side traces | `AppDependencies`, `AppRequests` | Yes (reused) | Through the response ID | C3 |
@@ -311,7 +312,19 @@ shows the `-WhatIf` output.
 sandbox Managed Environment with pay-as-you-go billing, the linked policy, the connector and its
 OAuth settings): S1–S4 PASS; T4, T6, T7, T8, V1, V2, V3, V5 PASS. T3 NOT RUN (the probe stayed
 under the per-minute limit and the tenant had no second token). V9 PARTIAL (the companion wasn't
-reprovisioned there). T1, T2, V4, V7 and V10 wait for the agent to be built, published and used.
+reprovisioned there). Then the agent was built, published and used by one user from the test
+pane, Teams and Microsoft 365 Copilot Chat (no Copilot licence; pay-as-you-go):
+
+- **V10 PASS:** every call came from a delegated subnet.
+- **T1 PARTIAL:** every call carried the user's validated `oid`; there's only one user.
+- **T2, V4 checked by hand:** Teams and Copilot Chat each showed a **Connect to continue** card on
+  first use.
+- **V7 FAIL (expected, accepted):** no Copilot Studio events reached the companion's Entra-only,
+  private-ingestion Application Insights, and C1 was dropped rather than relaxing it (Q3).
+
+Plain questions only reached the gateway after the agent was switched to classic orchestration
+and Conversational boosting was redirected to Ask Foundry; before that, Copilot Studio answered
+them itself (runbook section 6).
 
 V6 ran by setting `GATEWAY_AUTH_MODE=userPassthrough`, rerunning discovery and `azd provision`,
 calling from the jump box, then switching back. In each mode the gateway rejected the other mode's
@@ -321,7 +334,11 @@ token with 401 (runbook section 9).
 
 - **Q1:** `gatewayAudience`.
 - **Q2:** path A, the companion's Developer APIM. Production would use Standard v2 or Premium v2.
-- **Q3:** decide when C1 is tested.
+- **Q3:** drop C1. Copilot Studio can't send to the companion's Application Insights (local auth
+  and public ingestion disabled; V7 FAIL), and a dedicated one would need public, key-based
+  ingestion: an exception to the demo's security posture for telemetry chargeback doesn't use. The
+  gateway log (C2) already carries the validated user for every call. See the runbook's
+  [section 7](docs/demo-runbook.md#7-telemetry-copilot-studio-events-c1-and-foundry-traces-c4-build-spec-78).
 - **Q4:** operators and FinOps only.
 - **Q5:** United States, eastus + westus.
 

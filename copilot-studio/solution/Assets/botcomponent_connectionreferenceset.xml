@@ -1,0 +1,5 @@
+<botcomponent_connectionreferenceset>
+  <botcomponent_connectionreference botcomponentid.schemaname="new_FoundryAssistant6B.topic.AskFoundry" connectionreferenceid.connectionreferencelogicalname="new_FoundryAssistant6B.shared_new-5ffoundry-20agent-20gateway-206b-5f1b1af3020ed4c989.b5a45ce8761447d29bf50509c34f93e0">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+</botcomponent_connectionreferenceset>

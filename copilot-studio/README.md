@@ -6,6 +6,7 @@
 | `connector/apiProperties.json` | Microsoft Entra ID OAuth settings, from `pac connector init --connection-template OAuthAAD`, with the per-connector redirect URI (`redirectMode: GlobalPerConnector`) |
 | `topics/ask-foundry.yaml` | Starting YAML for the **Ask Foundry** topic (code editor), with the connector node's YAML in its comments |
 | `topics/on-error.yaml` | The **On Error** system topic with a token-limit (429) branch |
+| `topics/conversational-boosting.yaml` | The **Conversational boosting** system topic, redirected to Ask Foundry so every message reaches the gateway |
 | `solution/` | The unpacked solution, exported from the environment with `scripts/35-import-solution.ps1 -Export` once the agent works. From then on this folder is the source of truth |
 | `connector/mock/script.csx` | Test only: custom code for the **Foundry Gateway 6B Mock** connector, which answers like the gateway without calling anything ([Try it with the mock](#try-it-with-the-mock-no-azure)) |
 | `solution-mock/` | Test only: the solution built against the mock, exported with `scripts/35-import-solution.ps1 -Mock -Export` |
@@ -39,7 +40,10 @@ solution in this folder is imported with `scripts/35-import-solution.ps1`.
    `azd env set CONNECTOR_REDIRECT_URI <URL>` and rerun `./scripts/05-entra-apps.ps1`.
 3. **Agent.** In Copilot Studio, inside the solution, create the agent
    `Contoso Foundry Assistant (6B)`. **Settings > Security > Authentication**: Authenticate with
-   Microsoft. Turn off generative orchestration so the demo topic's path is deterministic.
+   Microsoft. **Settings > Generative AI > Orchestration**: **No** (classic orchestration), so the
+   demo topic's path is deterministic. In a demo tenant (December 2026) the agent was left on
+   generative orchestration by mistake: plain questions in Teams and Microsoft 365 Copilot Chat
+   got answers from the model's general knowledge and never reached the gateway.
 4. **Topic.** **Topics > Add a topic > From blank**, then **More (...) > Open code editor**, replace
    everything with `topics/ask-foundry.yaml`, and **Save** as `Ask Foundry`. The file holds the
    trigger and *setQuestion* only, and saves as is. A pasted node can't refer to
@@ -76,12 +80,35 @@ solution in this folder is imported with `scripts/35-import-solution.ps1`.
    default topic plus two branches at the top: the per-minute limit (429; checked with the mock in
    December 2026) and the token quota (403 with "Token quota is exceeded", the real gateway's
    message; not yet run in Copilot Studio).
-9. **Telemetry settings.** Leave **Log conversation details** and **Log sensitive Activity
-   properties** off. The Application Insights connection is set in M7 (BUILD-SPEC 7.8).
-10. **Publish and share** (manual): publish, add the Teams and Microsoft 365 Copilot channel, share
-    with the test user group, and have a Teams admin approve it if your tenant requires that.
-11. **Export.** `./scripts/35-import-solution.ps1 -Export`, review `git diff copilot-studio/solution`
-    and commit.
+9. **Every message to Foundry.** With classic orchestration, a message that doesn't match the
+   Ask Foundry trigger runs the **Conversational boosting** system topic, which answers from the
+   model's general knowledge. Replace it with `topics/conversational-boosting.yaml` (code editor,
+   as in step 8) so it redirects to Ask Foundry. Checked in December 2026: plain questions then
+   reached the gateway from the test pane, Teams and Microsoft 365 Copilot Chat.
+10. **Telemetry settings.** Leave **Log conversation details** and **Log sensitive Activity
+   properties** off. C1 is dropped (Q3): Copilot Studio can't send to the private, Entra-only
+   Application Insights, so leave the agent's Application Insights connection string empty
+   ([runbook section 7](../docs/demo-runbook.md#7-telemetry-copilot-studio-events-c1-and-foundry-traces-c4-build-spec-78)).
+11. **Publish and share** (manual): publish, add the Teams and Microsoft 365 Copilot channel, share
+    with the test user group, and have a Teams admin approve it if your tenant requires that. In
+    a demo tenant (December 2026) the agent's Teams link said "This app cannot be found" until
+    **Channels > Microsoft 365 and Microsoft Teams > Availability options > Show to my teammates and
+    shared users** was saved. After that the link opened the app (add `&tenantId=<tenant>` to open
+    the right tenant in Teams on the web).
+12. **Export.** If the agent was created outside the solution (for example in Default Solution),
+    add it first:
+    `pac solution add-solution-component --solutionUniqueName Method6BChargeback --component <agent ID> --componentType bot --AddRequiredComponents`.
+    Then `./scripts/35-import-solution.ps1 -Export`, review `git diff copilot-studio/solution`
+    and commit. The export swaps the tenant ID, the two app IDs and the APIM host in the
+    connector for `{{AZURE_TENANT_ID}}`, `{{ENTRA_CONNECTOR_APP_ID}}`, `{{ENTRA_GATEWAY_APP_ID}}`
+    and `{{APIM_GATEWAY_HOST}}`; import fills them back in from the azd environment.
+
+**What users see the first time** (December 2026): in Teams and again in Microsoft 365 Copilot
+Chat, the first call shows a **Connect to continue** card ("I'll use your credentials to connect
+… Foundry Agent Gateway 6B … Ask the Foundry agent") with **Allow** and **Cancel**. A user who
+already has a connection (here the maker, from the test pane) only selects **Allow**; there was no
+second sign-in. A new user is expected to sign in to the connector there too (not yet run: the
+demo tenant had one user).
 
 ## Try it with the mock (no Azure)
 

@@ -155,7 +155,7 @@ and token traffic don't.
 
 | # | Source | Workspace table | Join key | Holds the user? | Method 2 equivalent |
 |---|---|---|---|---|---|
-| C1 | Copilot Studio custom events | `AppEvents` (`foundry.call.*`) | `responseId` | Yes (`User.Id` is the `sub` claim) | None |
+| C1 | Copilot Studio custom events (dropped, Q3: Copilot Studio can't send to the private, Entra-only Application Insights and no relaxed one is created) | `AppEvents` (`foundry.call.*`) | `responseId` | Yes (`User.Id` is the `sub` claim) | None |
 | C2 | APIM gateway log and trace | `ApiManagementGatewayLogs` | `CorrelationId` | Yes, from the validated token | None |
 | C3 | APIM LLM log | `ApiManagementGatewayLlmLog` | `CorrelationId` | Through C2 | C5, if an AI gateway existed |
 | C4 | Foundry server-side traces | `AppDependencies`, `AppRequests` (the companion's `fn_FoundrySpans()`) | Response ID | No | C3 |
