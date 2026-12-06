@@ -39,12 +39,14 @@ for the full comparison.
 |---|---|---|
 | Front end | Foundry's REST publishing to Microsoft 365 | A Copilot Studio agent with a custom connector |
 | Gateway in front of the agent | None | Private APIM |
-| Per-user tracking | Yes, from telemetry joins | Yes, from the token APIM validated (`GatewayJwt`, `Exact`) |
+| Observability, showback and chargeback | Yes, it's the companion's main purpose: Purview audit, Foundry traces and hosted-agent spans in one workspace, a workbook and a monthly export | Yes: gateway and LLM logs joined to Foundry traces, a workbook and a monthly export |
+| Per-user attribution | From telemetry: exact for hosted agents (the agent stamps the user), approximate for prompt agents (time-window join) unless Foundry's traces record the user; every row labeled with its method and confidence | From the token APIM validated, exact for every agent type (`GatewayJwt`, `Exact`) |
 | Per-user enforcement (token limits, throttling) | No | Yes (`llm-token-limit` keyed on the user) |
 | Extra cost and moving parts | None | Copilot Studio capacity, premium connector, Managed Environment, delegated subnets in two regions, an environment-wide network policy |
 
-Choose Method 2 by default. Choose Method 6B when you need per-user quotas or throttling, or a
-user identity verified at a gateway.
+Choose Method 2 by default; it already gives you observability, showback and per-user
+chargeback. Choose Method 6B when you need per-user quotas or throttling, a user identity
+verified at a gateway, or exact per-user chargeback for prompt agents.
 
 ## What the demo proves, and what it doesn't
 
