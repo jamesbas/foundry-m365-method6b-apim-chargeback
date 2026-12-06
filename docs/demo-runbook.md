@@ -60,7 +60,28 @@ ledger has no record of the link; unlink it before teardown all the same.
 
 **Check (S1, V3).** `-Diagnose` runs `Test-DnsResolution` and `Test-NetworkConnectivity` (443) to
 `APIM_GATEWAY_HOST` from the delegated subnet in each region. Pass: the host resolves to
-`APIM_PRIVATE_IP` and TCP 443 connects in both regions.
+`APIM_PRIVATE_IP` and TCP 443 connects in both regions. It writes the result to
+`out/v3-diagnose.json`, which `70-findings.py` reads for V3. The first call after linking can
+return 503 ("Container Allocation Successful ... Please re-try") while the delegated container
+starts; rerun after a minute.
+
+**The module (checked December 2026).**
+
+- `Microsoft.PowerPlatform.EnterprisePolicies` 0.21.0 is listed on the PowerShell Gallery, but its
+  package download returned 404 from both `Install-Module` and `Install-PSResource`. The same
+  version is a Microsoft-signed zip on the project's GitHub release
+  (`github.com/microsoft/PowerPlatform-EnterprisePolicies/releases/tag/0.21.0`); extract it to
+  `<user modules>/Microsoft.PowerPlatform.EnterprisePolicies/0.21.0`.
+- On import it requires these exact Az PowerShell module versions and prompts to install them, so
+  install them first: Az.Accounts 5.3.0, Az.Resources 8.1.1, Az.KeyVault 6.4.0, Az.Network 7.22.0.
+- It signs in with the Az PowerShell context (`Connect-AzAccount -Tenant <tenant>`), not the Azure
+  CLI.
+- `Get-EnvironmentRegion` returns the environment's Azure region (for example `westus`), not its
+  Power Platform region. `-Link` compares it with `PP_REGION1` and `PP_REGION2`.
+
+**Result in a demo tenant (December 2026).** In a tenant with a Power Platform admin, `-Link`
+linked the policy to a new sandbox Managed Environment, and `-Diagnose` passed from both delegated
+subnets (containers in the `ppVnet1Prefix` and `ppVnet2Prefix` ranges): V3 PASS.
 
 **Unlinking** (before teardown): `./scripts/15-enterprise-policy.ps1 -Unlink`, same warning and
 confirmation. The delegated subnets can't be deleted while the policy is linked.
@@ -250,6 +271,23 @@ pac auth create --environment <environment ID>
 subscription that holds the enterprise policy (Learn: VNet support FAQ). Check with the admin API:
 an environment in another tenant returns `EnvironmentNotFound`.
 
+**Creating the environment (checked December 2026, Power Platform admin center).**
+
+- **New environment** asks for a **Macro Region Geography** (North America means the United
+  States or Canada) and the service picks the region. `pac admin create --region` failed with
+  macro-region errors, so use the admin center. Afterwards read the assigned region with the admin
+  API (`properties.azureRegion` and `location`). If it lands in Canada, set `POWER_PLATFORM_GEO`,
+  `PP_REGION1` and `PP_REGION2` to Canada's regions before `azd provision`.
+- **Make this a Managed Environment** turns on **Add a Dataverse data store** and locks it on.
+- **Pay-as-you-go with Azure** needs an enabled billing policy in the same geography. The New
+  environment panel lists only policies that existed when it opened, so create the policy first.
+  The Power Platform API creates one (`POST https://api.powerplatform.com/licensing/billingPolicies?api-version=2024-10-01`
+  with `name`, `location`, `status` and `billingInstrument` `{subscriptionId, resourceGroup}`); the
+  name must be 10–64 letters or digits. It creates a `Microsoft.PowerPlatform/accounts` resource
+  in that resource group. Then select the **Dataverse** and **Copilot Studio** meters on the policy
+  (**Licensing > Billing plans > Edit**); a new policy has none.
+- **Security group:** the test user group. The environment's creator becomes System Administrator.
+
 **Data policy requirement.** The environment's data loss prevention (DLP) policies must allow the
 custom connector. In December 2026, a Microsoft corporate developer environment's default policy
 ("Personal Developer - (default)") blocked creating any connection to a custom connector. The
@@ -299,7 +337,11 @@ doesn't allow custom connectors.
 1. Run `30-build-connector.ps1 -Deploy`. It creates the solution `Method6BChargeback` (or `PP_SOLUTION_NAME`) if it's missing.
 2. Create a client secret on `<prefix>-6b-connector` (Entra admin center > App registrations >
    Certificates & secrets) and paste it into the connector's **Security** tab. Never save it to a
-   file, the repo or azd.
+   file, the repo or azd. When the portal isn't an option, Learn's `paconn` CLI sets it with the
+   connector update (`paconn update ... --secret <secret>`); a command-line argument can show in
+   process listings, so prefer the portal. Either way, check that the connector's **Tenant ID** is
+   your tenant: the portal's edit form showed `common` while the stored connector had the tenant
+   (December 2026).
 3. Copy the connector's **Redirect URL**, `azd env set CONNECTOR_REDIRECT_URI <URL>`, rerun
    `./scripts/05-entra-apps.ps1`.
 4. A tenant admin grants admin consent on `<prefix>-6b-connector` (section 4).
@@ -412,6 +454,11 @@ laptop. Wait about 60 seconds between runs so the per-user token window resets.
 ```powershell
 python scripts/70-findings.py --probe out/probe-results.json
 ```
+
+It also reads `out/v3-diagnose.json` from `15-enterprise-policy.ps1 -Diagnose` when it was written
+for the same azd environment (`--diagnose <file>` to choose another). If user 1 never reaches the
+per-user limit (short replies stay under it), T3 is `NOT RUN` with that reason: rerun the probe
+with a higher `--throttle-calls`, or lower `TOKENS_PER_MINUTE_PER_USER` and reprovision.
 
 It writes `out/findings.md` and `out/findings.json` with a result for every T and V item
 (BUILD-SPEC 12.4, 17): `PASS`, `FAIL`, `PARTIAL`, `RECORDED` (a measurement with no pass mark, such as T5),

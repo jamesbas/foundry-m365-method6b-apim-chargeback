@@ -126,7 +126,7 @@ $epModule = Get-Module -ListAvailable -Name 'Microsoft.PowerPlatform.EnterpriseP
 if ($epModule) {
     Add-CheckResult PASS "Microsoft.PowerPlatform.EnterprisePolicies $($epModule.Version)"
 } else {
-    Add-CheckResult WARN 'Microsoft.PowerPlatform.EnterprisePolicies 0.21.0 not installed' 'Needed for scripts/15-enterprise-policy.ps1 (link and subnet diagnostics). Run: Install-Module Microsoft.PowerPlatform.EnterprisePolicies -RequiredVersion 0.21.0 -Scope CurrentUser'
+    Add-CheckResult WARN 'Microsoft.PowerPlatform.EnterprisePolicies 0.21.0 not installed' 'Needed for scripts/15-enterprise-policy.ps1 (link and subnet diagnostics). Run: Install-Module Microsoft.PowerPlatform.EnterprisePolicies -RequiredVersion 0.21.0 -Scope CurrentUser. If the download fails, see docs/demo-runbook.md section 2.'
 }
 
 # ---------------------------------------------------------------------------------------------

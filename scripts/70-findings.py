@@ -3,11 +3,14 @@
 
 Run from anywhere the workspace's query access allows (the laptop):
     python scripts/70-findings.py [--days 7] [--probe out/probe-results.json]
+        [--diagnose out/v3-diagnose.json]
 
 Gathers facts from the workspace (the fn6b_* functions and the LLM log), from Azure Resource
 Manager (APIM API diagnostics, reuse ledger children, and the azd provision history of this
 environment and the companion's, for V9) and, when given, from the probe output of
-scripts/60-probe.py. evaluate() turns the facts into findings with a status:
+scripts/60-probe.py and the V3 result of scripts/15-enterprise-policy.ps1 -Diagnose (read only
+when it was written for the same azd environment). evaluate() turns the facts into findings
+with a status:
 PASS, FAIL, PARTIAL, RECORDED (a measurement, not pass or fail), BLOCKED (a prerequisite is
 missing), NOT RUN or N/A. The report shows counts and statuses, never user IDs or message text.
 """
@@ -98,6 +101,15 @@ def evaluate(f: Json) -> list[Finding]:
                 "One user throttled, another keeps working",
                 "PARTIAL",
                 f"User 1 got 429 at {t.get('throttledAt')}; no second user token was given (GATEWAY_ACCESS_TOKEN_2).",
+            )
+        elif not t.get("user1Throttled"):
+            # Short replies can stay under the per-minute limit: inconclusive, not a failure.
+            add(
+                "T3",
+                "One user throttled, another keeps working",
+                "NOT RUN",
+                f"User 1 never reached the limit in {len(probe.get('calls', []))} call(s). Rerun 60-probe.py "
+                "with a higher --throttle-calls, or lower TOKENS_PER_MINUTE_PER_USER and reprovision.",
             )
         else:
             add(
@@ -233,7 +245,21 @@ def evaluate(f: Json) -> list[Finding]:
             "NOT RUN",
             "No reconciled calls in the window.",
         )
-    if f.get("policyLinked"):
+    diagnose: Json | None = f.get("diagnose")
+    if f.get("policyLinked") and diagnose:
+        regions = ", ".join(
+            f"{c.get('region')} DNS {'ok' if c.get('dns') else 'FAIL'} "
+            f"({'/'.join(str(ip) for ip in c.get('resolvedTo') or [] if ip) or 'none'}), "
+            f"TCP 443 {'ok' if c.get('tcp443') else 'FAIL'}"
+            for c in diagnose.get("checks", [])
+        )
+        add(
+            "V3",
+            "APIM resolves and connects from both delegated subnets",
+            "PASS" if diagnose.get("status") == "PASS" else "FAIL",
+            f"15-enterprise-policy.ps1 -Diagnose at {diagnose.get('time')}: {regions}.",
+        )
+    elif f.get("policyLinked"):
         add(
             "V3",
             "APIM resolves and connects from both delegated subnets",
@@ -591,6 +617,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--probe", type=Path, help="out/probe-results.json from scripts/60-probe.py"
     )
+    parser.add_argument(
+        "--diagnose",
+        type=Path,
+        default=REPO_ROOT / "out" / "v3-diagnose.json",
+        help="V3 result from scripts/15-enterprise-policy.ps1 -Diagnose (used if it exists)",
+    )
     parser.add_argument("--environment")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "out")
     args = parser.parse_args(argv)
@@ -604,6 +636,10 @@ def main(argv: list[str] | None = None) -> int:
     except QueryError as exc:
         print(f"Query failed: {exc}", file=sys.stderr)
         return 1
+    if args.diagnose.exists():
+        diagnose = json.loads(args.diagnose.read_text(encoding="utf-8-sig"))
+        if diagnose.get("environment") == values.get("AZURE_ENV_NAME"):
+            facts["diagnose"] = diagnose
     findings = evaluate(facts)
     args.out.mkdir(parents=True, exist_ok=True)
     window = f"last {args.days} days"

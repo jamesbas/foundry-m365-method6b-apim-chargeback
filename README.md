@@ -51,7 +51,7 @@ user identity verified at a gateway.
 | # | Goal | Status in this build (`out/findings.md`) |
 |---|---|---|
 | G1 | Nothing is publicly reachable | Proved: S1, S2 (path A, internal-mode APIM) |
-| G2 | Copilot Studio reaches the private APIM over Power Platform VNet support | **Not yet run**: needs a Power Platform environment in the subscription's tenant (T1, T2, V3, V10) |
+| G2 | Copilot Studio reaches the private APIM over Power Platform VNet support | **Network path proved** in a demo tenant: the policy is linked and APIM resolves and connects from both delegated subnets (V3). Real Copilot Studio traffic is still to run (T1, T2, V10) |
 | G3 | The user's identity is verified at the gateway | Proved: S3, S4; every gateway row carries the validated `oid` |
 | G4 | Per-user enforcement | Proved for one user: 429 with `Retry-After` at the limit (T3 partial; needs a second test user) |
 | G5 | Exact per-user chargeback | Proved: priced, attributed rows; gateway tokens match Foundry traces (T4, V1, V2) |
@@ -306,6 +306,12 @@ shows the `-WhatIf` output.
 | RECORDED | T5 (gateway and Foundry counts match; a tool-using call still to check) |
 | BLOCKED | T1, T2, V3, V4, V7, V10: no Power Platform environment in the subscription's tenant yet |
 | N/A | V8 (path A only) |
+
+**Second run, in a demo tenant** (December 2026; companion and this repo deployed fresh, plus a
+sandbox Managed Environment with pay-as-you-go billing, the linked policy, the connector and its
+OAuth settings): S1–S4 PASS; T4, T6, T7, T8, V1, V2, V3, V5 PASS. T3 NOT RUN (the probe stayed
+under the per-minute limit and the tenant had no second token). V9 PARTIAL (the companion wasn't
+reprovisioned there). T1, T2, V4, V7 and V10 wait for the agent to be built, published and used.
 
 V6 ran by setting `GATEWAY_AUTH_MODE=userPassthrough`, rerunning discovery and `azd provision`,
 calling from the jump box, then switching back. In each mode the gateway rejected the other mode's

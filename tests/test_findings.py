@@ -76,6 +76,12 @@ def test_throttling_and_privacy_and_subnet_rules() -> None:
     }
     statuses = by_id(findings.evaluate(facts(probe=two_users, probeLogged=7)))
     assert (statuses["T3"], statuses["T6"], statuses["T8"]) == ("PASS", "PASS", "FAIL")
+    unthrottled = one_user | {"throttling": {"user1Throttled": False, "otherUsers": 0}}
+    assert by_id(findings.evaluate(facts(probe=unthrottled)))["T3"] == "NOT RUN"
+    blocked = one_user | {
+        "throttling": {"user1Throttled": True, "otherUsers": 1, "otherUsersOk": False}
+    }
+    assert by_id(findings.evaluate(facts(probe=blocked)))["T3"] == "FAIL"
     leak = facts(privacy={"llmMessages": 1, "studioText": 0, "unexpectedTraceKeys": []})
     assert by_id(findings.evaluate(leak))["T7"] == "FAIL"
     bodies = facts(
@@ -97,6 +103,37 @@ def test_throttling_and_privacy_and_subnet_rules() -> None:
     tested = facts(passthroughCalls={"ok": 5, "total": 6})
     assert by_id(findings.evaluate(tested))["V6"] == "PARTIAL"
     assert by_id(findings.evaluate(facts(callerIps=["10.252.0.6"])))["V10"] == "PASS"
+
+
+def test_subnet_diagnostics_rule() -> None:
+    assert by_id(findings.evaluate(facts()))["V3"] == "BLOCKED"
+    assert by_id(findings.evaluate(facts(policyLinked=True)))["V3"] == "NOT RUN"
+    check = {
+        "region": "eastus",
+        "dns": True,
+        "resolvedTo": ["10.250.0.4"],
+        "tcp443": True,
+    }
+    ok = {
+        "status": "PASS",
+        "time": "t",
+        "checks": [check, check | {"region": "westus"}],
+    }
+    assert (
+        by_id(findings.evaluate(facts(policyLinked=True, diagnose=ok)))["V3"] == "PASS"
+    )
+    failed = ok | {
+        "status": "FAIL",
+        "checks": [
+            check | {"tcp443": False},
+            check | {"dns": False, "resolvedTo": [None]},
+        ],
+    }
+    result = {
+        i.id: i for i in findings.evaluate(facts(policyLinked=True, diagnose=failed))
+    }
+    assert result["V3"].status == "FAIL" and "TCP 443 FAIL" in result["V3"].evidence
+    assert "DNS FAIL (none)" in result["V3"].evidence
 
 
 def test_companion_reprovision_rule() -> None:

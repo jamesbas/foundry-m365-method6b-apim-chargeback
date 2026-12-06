@@ -18,7 +18,8 @@
                  removes the ledger entry. Needed before the delegated subnets can be deleted.
     -Diagnose    After the link: Get-EnvironmentRegion, then Test-DnsResolution and
                  Test-NetworkConnectivity (443) to the APIM gateway host from the delegated subnet
-                 in each region (smoke test S1 and validation item V3).
+                 in each region (smoke test S1 and validation item V3). Writes the result to
+                 out/v3-diagnose.json for scripts/70-findings.py.
 
     Cmdlets and parameters are from the Microsoft.PowerPlatform.EnterprisePolicies module
     reference on Learn. Runs anywhere: these calls go to the Power Platform admin APIs, which are
@@ -57,8 +58,11 @@ function Get-Value([hashtable]$Values, [string]$Name, [string]$Default = '') {
 
 function Import-EnterprisePolicyModule {
     if (-not (Get-Module -ListAvailable -Name $ModuleName | Where-Object { $_.Version -eq [version]$ModuleVersion })) {
-        throw "$ModuleName $ModuleVersion isn't installed. Run: Install-Module $ModuleName -RequiredVersion $ModuleVersion -Scope CurrentUser"
+        throw "$ModuleName $ModuleVersion isn't installed. Run: Install-Module $ModuleName -RequiredVersion $ModuleVersion -Scope CurrentUser (if the download fails, see docs/demo-runbook.md section 2)"
     }
+    # The module's import-time scripts read unset globals ($Global:InPesterExecution), which
+    # fails under this script's strict mode. Strict mode set here is local to this function.
+    Set-StrictMode -Off
     Import-Module $ModuleName -RequiredVersion $ModuleVersion -Force
 }
 
@@ -141,9 +145,12 @@ function Add-LinkToLedger {
 switch ($PSCmdlet.ParameterSetName) {
     'Link' {
         $region = Get-EnvironmentRegion -EnvironmentId $ppEnvironmentId -TenantId $tenantId
-        Write-Host "Power Platform environment region: $region; policy location: $($policy['location'])"
-        if ("$region" -notmatch [regex]::Escape([string]$policy['location'])) {
-            Write-Warning "The environment's region doesn't look like the policy location. The delegated VNets must be in that region's Azure regions (BUILD-SPEC 3)."
+        # Get-EnvironmentRegion returns the environment's Azure region (for example westus), not
+        # the policy's geo (unitedstates), so compare it with the delegated VNets' regions.
+        $vnetRegions = @((Get-Value $values 'PP_REGION1' 'eastus'), (Get-Value $values 'PP_REGION2' 'westus'))
+        Write-Host "Power Platform environment region: $region; policy location: $($policy['location']); delegated VNets: $($vnetRegions -join ', ')"
+        if ("$region".ToLowerInvariant() -notin $vnetRegions) {
+            Write-Warning "The environment's Azure region isn't one of the delegated VNets' regions. The delegated VNets must be in that region's Azure regions (BUILD-SPEC 3)."
         }
         $linked = Get-LinkedPolicyId $ppEnvironmentId $tenantId
         if ($linked -ieq $policyId) {
@@ -184,19 +191,26 @@ switch ($PSCmdlet.ParameterSetName) {
         if (-not $apimHost) { throw 'APIM_GATEWAY_HOST is not set. Run ./scripts/01-discover.ps1 first.' }
         Write-Host "Environment region: $(Get-EnvironmentRegion -EnvironmentId $ppEnvironmentId -TenantId $tenantId)"
         $failures = 0
+        $checks = @()
         foreach ($azureRegion in @((Get-Value $values 'PP_REGION1' 'eastus'), (Get-Value $values 'PP_REGION2' 'westus'))) {
             Write-Host ''
             Write-Host "== Delegated subnet in $azureRegion" -ForegroundColor Cyan
             # Result types (module Private/Types.psm1): HostResolutionInformation, ConnectivityInformation.
             $dns = Test-DnsResolution -EnvironmentId $ppEnvironmentId -HostName $apimHost -TenantId $tenantId -Region $azureRegion
-            $ips = @($dns.IPAddresses)
+            $ips = @($dns.IPAddresses | Where-Object { $_ })
             $dnsOk = $dns.Success -and $ips.Count -gt 0 -and @($ips | Where-Object { -not (Test-ExpectedAddress $_ $apimIp) }).Count -eq 0
             Write-Host ("DNS  {0}: {1} -> {2} (DNS servers {3}){4}" -f $(if ($dnsOk) { 'PASS' } else { 'FAIL' }), $apimHost, ($ips -join ', '), (@($dns.DnsServers) -join ', '), $(if ($dns.ErrorMessage) { " $($dns.ErrorMessage)" } else { '' }))
             $tcp = Test-NetworkConnectivity -EnvironmentId $ppEnvironmentId -Destination $apimHost -Port 443 -TenantId $tenantId -Region $azureRegion
             Write-Host ("TCP  {0}: {1}:443 from container {2}{3}" -f $(if ($tcp.TCPSuccess) { 'PASS' } else { 'FAIL' }), $apimHost, $tcp.ContainerIpAddress, $(if ($tcp.TCPErrorMessage) { " $($tcp.TCPErrorMessage)" } else { '' }))
             if (-not $dnsOk) { $failures++ }
             if (-not $tcp.TCPSuccess) { $failures++ }
+            $checks += [ordered]@{ region = $azureRegion; dns = [bool]$dnsOk; resolvedTo = $ips; tcp443 = [bool]$tcp.TCPSuccess; containerIp = [string]$tcp.ContainerIpAddress }
         }
+        # Read by scripts/70-findings.py for V3 (out/ is git-ignored).
+        $outDir = Join-Path $RepoRoot 'out'
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+        $result = [ordered]@{ time = (Get-Date).ToUniversalTime().ToString('o'); environment = $envName; host = $apimHost; expected = $apimIp; status = $(if ($failures) { 'FAIL' } else { 'PASS' }); checks = $checks }
+        $result | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $outDir 'v3-diagnose.json') -Encoding utf8
         Write-Host ''
         if ($failures) {
             Write-Host "S1/V3 FAIL: $failures check(s) failed. Check the DNS zone links, peerings and NSGs (BUILD-SPEC 7.2)." -ForegroundColor Red
