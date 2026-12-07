@@ -176,6 +176,35 @@ private network path, per-user sign-in or attribution.
 
 Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/demo-runbook.md).
 
+## Build it with GitHub Copilot
+
+Instead of running the quick start by hand, you can let GitHub Copilot run it for you. The repo
+includes an agent skill, [.github/skills/build-demo](.github/skills/build-demo/SKILL.md). It
+runs the existing scripts and Bicep in the runbook's order, one step at a time; it doesn't write
+new infrastructure. It works in VS Code chat (agent mode) and in GitHub Copilot CLI.
+
+1. Meet the [prerequisites](#prerequisites): the roles, licences, Power Platform environment and
+   tools are the same either way.
+2. Open the cloned repo in VS Code or start `copilot` in its folder, and sign in with `az login`
+   and `azd auth login`.
+3. In chat, type `/build-demo`. Add `status` to see where you are, a step number to run one step,
+   or `gateway-only` if you don't have a Power Platform environment yet.
+
+What Copilot does and doesn't do:
+
+- It confirms the target with you, posts a plan, and stops after each step to show what changed.
+- It runs read-only checks (prerequisites, discovery, smoke tests, probes, findings) on its own,
+  but **asks for your go-ahead before every change** to Azure, Entra or Power Platform:
+  `azd provision`, the Entra apps, making APIM private, linking the enterprise policy, the agent,
+  the connector and teardown.
+- It hands back to you for what only a person can do: sign-ins, admin consent, the Power Platform
+  admin's policy link, building the Copilot Studio agent once, pasting the connector secret into
+  the connection, publishing to Teams and Microsoft 365 Copilot, the test conversations and
+  model prices. It never asks for secrets or tokens in chat.
+- **Steps inside the VNet:** Copilot on your laptop can't reach the private endpoints. When a
+  script says "Run this from inside the VNet", Copilot gives you the commands to run on the jump
+  box, or you can install Copilot CLI on the jump box and run `/build-demo` there.
+
 ## What's automated vs manual
 
 | Step | Automated | Manual | Notes |

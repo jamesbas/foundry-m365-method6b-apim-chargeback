@@ -261,6 +261,7 @@ This repo is designed to run **next to** the Method 2 companion repo in the same
 .
 ├── .github/
 │   ├── copilot-instructions.md
+│   ├── skills/build-demo/SKILL.md  # /build-demo: runs the demo runbook with GitHub Copilot
 │   └── workflows/validate.yml
 ├── azure.yaml                      # infra only; no services
 ├── infra/

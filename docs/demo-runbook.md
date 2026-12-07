@@ -3,7 +3,8 @@
 The operator's steps for BUILD-SPEC section 12, milestone by milestone, with what each step
 changes and where it must run. Steps marked **inside the VNet** run on the jump box (or over
 VPN or ExpressRoute); everything else runs anywhere. The README's automated-vs-manual table
-summarizes the same steps.
+summarizes the same steps. To have GitHub Copilot run these steps with you, type `/build-demo`
+in chat (README, "Build it with GitHub Copilot").
 
 ## 1. Prerequisites and discovery (anywhere)
 
