@@ -175,6 +175,8 @@ private network path, per-user sign-in or attribution.
 | 10 | `python scripts/60-probe.py` (inside the VNet), then `scripts/70-findings.py` and `scripts/80-export-chargeback.py` | Both |
 
 Step-by-step detail, with what each step changes: [docs/demo-runbook.md](docs/demo-runbook.md).
+Presenting it? [docs/how-to-demo.md](docs/how-to-demo.md) has the talk track: a 5-minute
+version, a 20–30 minute main track and optional deep dives.
 
 ## Build it with GitHub Copilot
 

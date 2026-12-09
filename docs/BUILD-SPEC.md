@@ -327,6 +327,7 @@ This repo is designed to run **next to** the Method 2 companion repo in the same
 │   ├── BUILD-SPEC.md               # this file
 │   ├── architecture.md
 │   ├── demo-runbook.md
+│   ├── how-to-demo.md              # presenter's talk track: 5-minute, main track, deep dives
 │   ├── reuse-and-ownership.md
 │   └── images/
 ├── README.md
